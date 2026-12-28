@@ -1,0 +1,644 @@
+<Window x:Class="Goatify.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:Goatify.Views.Shell"
+        xmlns:views="clr-namespace:Goatify.Views"
+        x:Name="RootWindow"
+        Title="Goatify"
+        Icon="pack://application:,,,/Assets/goatify.ico"
+        Width="1360"
+        Height="860"
+        MinWidth="1040"
+        MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="{DynamicResource TextFont}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0"
+                      ResizeBorderThickness="6"
+                      GlassFrameThickness="0"
+                      CornerRadius="0"
+                      UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="ShufflePlayerButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Player.IsShuffleOn}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="RepeatPlayerButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Player.IsRepeatOn}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="LikePlayerButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="ToolTip" Value="Save to Liked Songs"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Player.IsSaved}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource SecondaryAccentBrush}"/>
+                    <Setter Property="ToolTip" Value="Remove from Liked Songs"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="TopBarButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource CornerControl}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}"
+                                              TextElement.FontFamily="{TemplateBinding FontFamily}"
+                                              TextElement.FontSize="{TemplateBinding FontSize}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceStrongBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="TopBarCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource TopBarButtonStyle}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#E81123"/>
+                    <Setter Property="Foreground" Value="White"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="AccountButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="10,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource CornerControl}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceStrongBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DeviceItemButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="10,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource CornerControl}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceStrongBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DevicesToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource CornerControl}">
+                            <ContentPresenter x:Name="Cp" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False"
+                                              TextElement.Foreground="{TemplateBinding Foreground}"
+                                              TextElement.FontFamily="{TemplateBinding FontFamily}"
+                                              TextElement.FontSize="{TemplateBinding FontSize}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                <Setter TargetName="Cp" Property="TextElement.Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="Cp" Property="TextElement.Foreground" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- ================================================================= -->
+    <!-- Breezy Glass Stage: aurora canvas + floating glass panes          -->
+    <!-- ================================================================= -->
+    <Grid x:Name="RootGrid">
+        <Border Background="{DynamicResource StageSolidBrush}" IsHitTestVisible="False"/>
+        <Border Background="{DynamicResource WindowBackgroundBrush}" Opacity="0.55" IsHitTestVisible="False"/>
+
+        <!-- Album-derived aurora blobs (never a blurred cover) -->
+        <Grid x:Name="AuroraLayer" IsHitTestVisible="False" ClipToBounds="True">
+            <Ellipse Width="780" Height="780" Fill="{DynamicResource AuroraA}" Opacity="0.80"
+                     HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-280,-340,0,0"/>
+            <Ellipse Width="700" Height="700" Fill="{DynamicResource AuroraB}" Opacity="0.68"
+                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-260,-200,0"/>
+            <Ellipse Width="760" Height="760" Fill="{DynamicResource AuroraC}" Opacity="0.55"
+                     HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-240,-300"/>
+            <Ellipse Width="580" Height="580" Fill="{DynamicResource AuroraA}" Opacity="0.42"
+                     HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-240,0,0,-260"/>
+        </Grid>
+        <Border x:Name="GrainLayer" Background="{DynamicResource ScanlineBrush}" Opacity="0.16" IsHitTestVisible="False"/>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="240"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ========================================================= -->
+            <!-- Floating glass sidebar                                    -->
+            <!-- ========================================================= -->
+            <Border x:Name="SidebarPane" Grid.Column="0" Margin="12,12,6,12"
+                    Background="{DynamicResource GlassChromeBrush}"
+                    BorderBrush="{DynamicResource SpecularEdgeBrush}" BorderThickness="1"
+                    CornerRadius="{DynamicResource CornerPane}">
+                <Grid>
+                    <Border Background="{DynamicResource SpecularBrush}" CornerRadius="{DynamicResource CornerPane}"
+                            IsHitTestVisible="False" VerticalAlignment="Top" Height="120"/>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Brand -->
+                        <StackPanel x:Name="BrandPanel" Orientation="Horizontal" Margin="18,18,14,12" VerticalAlignment="Center">
+                            <Grid Width="38" Height="38">
+                                <Border CornerRadius="12" Background="{DynamicResource AccentGradientBrush}">
+                                    <TextBlock Text="&#xE99E;" FontFamily="{StaticResource IconFont}" FontSize="18"
+                                               Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                            <StackPanel x:Name="BrandText" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="Goatify" FontFamily="{DynamicResource DisplayFont}" FontSize="20" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" LineHeight="22"/>
+                                <TextBlock Text="glass · linux · spotify" FontSize="10.5" Foreground="{DynamicResource TextTertiaryBrush}" Margin="1,0,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Navigation -->
+                        <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                            <TextBlock x:Name="NavOverline" Text="WORKSPACE" Style="{StaticResource OverlineTextStyle}" Margin="20,2,0,8"/>
+
+                            <RadioButton Style="{StaticResource NavRadioButtonStyle}" IsChecked="{Binding IsHomePage, Mode=TwoWay}" ToolTip="Home" AutomationProperties.Name="Home">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE80F;" FontFamily="{StaticResource IconFont}" FontSize="16" Width="22" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="NavHomeLabel" Text="Home" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <RadioButton Style="{StaticResource NavRadioButtonStyle}" IsChecked="{Binding IsSearchPage, Mode=TwoWay}" ToolTip="Search" AutomationProperties.Name="Search">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="16" Width="22" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="NavSearchLabel" Text="Search" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <RadioButton Style="{StaticResource NavRadioButtonStyle}" IsChecked="{Binding IsLibraryPage, Mode=TwoWay}" ToolTip="Your library" AutomationProperties.Name="Your Library">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE8F1;" FontFamily="{StaticResource IconFont}" FontSize="16" Width="22" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="NavLibraryLabel" Text="Library" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <Border Margin="8,4,8,0" Height="1" Background="{DynamicResource BorderBrush}" x:Name="NavDivider"/>
+
+                            <!-- Style pack chip -->
+                            <Border x:Name="StyleChip" Margin="8,16,8,0" Padding="12,10" CornerRadius="{DynamicResource CornerControl}"
+                                    Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource SpecularEdgeBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="18" Height="18" CornerRadius="6" Background="{DynamicResource SecondaryGradientBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="StyleChipTitle" Text="Breezy Glass Stage" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="StyleChipSubtitle" Text="Mix glass, Linux style and color in Settings." TextWrapping="Wrap" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0" LineHeight="15"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Demo badge -->
+                            <Border x:Name="DemoBadge" Margin="8,12,8,0" Padding="11,9" CornerRadius="{DynamicResource CornerControl}"
+                                    Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                    Visibility="{Binding IsDemoMode, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Demo preview" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="Original sample music for exploring Goatify." TextWrapping="Wrap" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" LineHeight="15"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Footer -->
+                        <StackPanel Grid.Row="2" Margin="0,0,0,10">
+                            <RadioButton Style="{StaticResource NavRadioButtonStyle}" IsChecked="{Binding IsSettingsPage, Mode=TwoWay}" ToolTip="Settings &amp; style" AutomationProperties.Name="Settings">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="16" Width="22" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="NavSettingsLabel" Text="Settings &amp; style" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- Disconnected -->
+                            <Button Style="{StaticResource AccountButtonStyle}" Margin="6,6,6,0"
+                                    Command="{Binding ConnectSpotifyCommand}"
+                                    Visibility="{Binding IsNotConnected, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="Open Settings to log in with Spotify">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="36" CornerRadius="12" Background="{DynamicResource AccentGradientBrush}">
+                                        <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                                   Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel x:Name="AccountDisconnectedText" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Log in with Spotify" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="Own engine · no desktop app" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <!-- Connected -->
+                            <Button Style="{StaticResource AccountButtonStyle}" Margin="6,6,6,0"
+                                    Command="{Binding ConnectSpotifyCommand}"
+                                    Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="Spotify account and settings">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="36" CornerRadius="12" Background="{DynamicResource AccentGradientBrush}">
+                                        <TextBlock Text="{Binding ProfileInitial}" FontFamily="{DynamicResource DisplayFont}" FontSize="15" FontWeight="Bold"
+                                                   Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel x:Name="AccountConnectedText" Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding ProfileName}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding ProfilePlanText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                    <Ellipse Grid.Column="2" Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" ToolTip="Connected"/>
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- ========================================================= -->
+            <!-- Main column: top bar, content, floating player            -->
+            <!-- ========================================================= -->
+            <Grid Grid.Column="1" Margin="6,12,12,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Floating glass top bar -->
+                <Border x:Name="TopBar" Grid.Row="0" Height="50"
+                        Background="{DynamicResource GlassChromeBrush}"
+                        BorderBrush="{DynamicResource SpecularEdgeBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource CornerControl}"
+                        MouseLeftButtonDown="OnTitleBarMouseLeftButtonDown">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                            <Border Width="22" Height="22" CornerRadius="7" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="9"
+                                           Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1,0,0,0"/>
+                            </Border>
+                            <TextBlock Text="{Binding CurrentPageTitle}" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                            <Border Width="1" Height="14" Background="{DynamicResource BorderStrongBrush}" Margin="12,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TopBarMotto" Text="Your music · your glass · your rules" FontSize="11"
+                                       Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                            <Button Style="{StaticResource TopBarButtonStyle}" Content="&#xE921;" ToolTip="Minimize" AutomationProperties.Name="Minimize" Click="OnMinimizeClick"/>
+                            <Button Style="{StaticResource TopBarButtonStyle}" ToolTip="Maximize" AutomationProperties.Name="Maximize or restore" Click="OnMaximizeClick">
+                                <TextBlock x:Name="MaximizeGlyph" Text="&#xE922;" FontFamily="{StaticResource IconFont}" FontSize="10"/>
+                            </Button>
+                            <Button Style="{StaticResource TopBarCloseButtonStyle}" Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close" Click="OnCloseClick"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Content viewport -->
+                <Grid Grid.Row="1" Margin="0,8,0,0" ClipToBounds="True">
+                    <Grid>
+                        <views:HomeView Visibility="{Binding CurrentPage, Converter={StaticResource EqualsToVis}, ConverterParameter=Home}"/>
+                        <views:SearchView Visibility="{Binding CurrentPage, Converter={StaticResource EqualsToVis}, ConverterParameter=Search}"/>
+                        <views:LibraryView Visibility="{Binding CurrentPage, Converter={StaticResource EqualsToVis}, ConverterParameter=Library}"/>
+                        <Grid Visibility="{Binding CurrentPage, Converter={StaticResource EqualsToVis}, ConverterParameter=Settings}">
+                            <views:SettingsView/>
+                        </Grid>
+                    </Grid>
+
+                    <!-- Toast -->
+                    <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,14" MaxWidth="560"
+                            Background="{DynamicResource GlassStrongBrush}" BorderBrush="{DynamicResource SpecularEdgeBrush}"
+                            BorderThickness="1" CornerRadius="{DynamicResource CornerControl}" Padding="14,10"
+                            Visibility="{Binding HasToast, Converter={StaticResource BoolToVis}}">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity="0.35" Color="Black"/>
+                        </Border.Effect>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="11"
+                                           Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="{Binding ToastMessage}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13"
+                                       TextWrapping="Wrap" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Floating glass player capsule (layout style applied from settings) -->
+                <Border x:Name="PlayerCapsule" Grid.Row="2" Margin="0,8,0,0" Padding="14,8"
+                        Background="{DynamicResource GlassChromeBrush}"
+                        BorderBrush="{DynamicResource SpecularEdgeBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource CornerPane}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.08*"/>
+                            <ColumnDefinition Width="1.6*"/>
+                            <ColumnDefinition Width="1.05*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Zone 1: track info -->
+                        <Border x:Name="InfoZone" Grid.Column="0" Background="Transparent" Padding="2,0">
+                            <Grid VerticalAlignment="Center" Margin="0,0,6,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid Width="60" Height="56" VerticalAlignment="Center">
+                                    <Ellipse x:Name="VinylDisc" Width="50" Height="50" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                             Visibility="Collapsed" ToolTip="Vinyl sleeve">
+                                        <Ellipse.Fill>
+                                            <RadialGradientBrush>
+                                                <GradientStop Color="#2A2A32" Offset="0"/>
+                                                <GradientStop Color="#0D0D12" Offset="0.42"/>
+                                                <GradientStop Color="#1B1B22" Offset="0.55"/>
+                                                <GradientStop Color="#050507" Offset="1"/>
+                                            </RadialGradientBrush>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                    <Border Width="54" Height="54" CornerRadius="12" Background="#26000000" HorizontalAlignment="Left">
+                                        <shell:RoundedArt Width="54" Height="54" Radius="12" DecodeWidth="160" GlyphSize="22"
+                                                          Source="{Binding Player.AlbumArt}" Url="{Binding Player.AlbumArtUrl}"/>
+                                    </Border>
+                                </Grid>
+                                <StackPanel Grid.Column="1" Margin="8,0,6,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Player.Title}" FontSize="13.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
+                                               Visibility="{Binding Player.HasTrack, Converter={StaticResource BoolToVis}}"/>
+                                    <TextBlock Text="{Binding Player.IdleTitle}" FontSize="13.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                               Visibility="{Binding Player.HasTrack, Converter={StaticResource InvBoolToVis}}"/>
+                                    <TextBlock Text="{Binding Player.Artist}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                                               Visibility="{Binding Player.HasTrack, Converter={StaticResource BoolToVis}}"/>
+                                    <TextBlock Text="{Binding Player.IdleSubtitle}" FontSize="11.5" Foreground="{DynamicResource TextTertiaryBrush}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                                               Visibility="{Binding Player.HasTrack, Converter={StaticResource InvBoolToVis}}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0"
+                                                Visibility="{Binding Player.SourceBadge, Converter={StaticResource NullToVis}}">
+                                        <StackPanel x:Name="EqualizerBars" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,6,1">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Setter Property="Opacity" Value="0.3"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Player.IsPlaying}" Value="True">
+                                                            <Setter Property="Opacity" Value="1"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <Border Width="3" Height="6" CornerRadius="1.5" Background="{DynamicResource AccentBrush}" VerticalAlignment="Bottom" Margin="0,0,2,0"/>
+                                            <Border Width="3" Height="11" CornerRadius="1.5" Background="{DynamicResource AccentBrush}" VerticalAlignment="Bottom" Margin="0,0,2,0"/>
+                                            <Border Width="3" Height="8" CornerRadius="1.5" Background="{DynamicResource AccentBrush}" VerticalAlignment="Bottom"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Player.SourceBadge}" FontSize="10" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button Grid.Column="2" Style="{StaticResource LikePlayerButtonStyle}" VerticalAlignment="Center"
+                                        Command="{Binding LikeCommand}" Content="{Binding Player.IsSaved, Converter={StaticResource LikeGlyph}}"
+                                        AutomationProperties.Name="Save or remove from Liked Songs"
+                                        Visibility="{Binding Player.CanLike, Converter={StaticResource BoolToVis}}"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Zone 2: transport + progress -->
+                        <Border x:Name="TransportZone" Grid.Column="1" Background="Transparent" Padding="6,0">
+                            <StackPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <Button Style="{StaticResource ShufflePlayerButtonStyle}" Content="&#xE8B1;"
+                                            Command="{Binding ToggleShuffleCommand}" IsEnabled="{Binding Player.HasTrack}"
+                                            AutomationProperties.Name="Shuffle"
+                                            ToolTip="{Binding Player.IsShuffleOn, Converter={StaticResource ShuffleTooltip}}"/>
+                                    <Button Style="{StaticResource IconButtonStyle}" Content="&#xE892;"
+                                            Command="{Binding PreviousCommand}" IsEnabled="{Binding Player.HasTrack}"
+                                            AutomationProperties.Name="Previous track"
+                                            ToolTip="Previous" Margin="2,0,0,0"/>
+                                    <Button Style="{StaticResource PlayButtonStyle}" Width="40" Height="40" FontSize="14"
+                                            Content="{Binding Player.IsPlaying, Converter={StaticResource PlayPauseGlyph}}"
+                                            Command="{Binding PlayPauseCommand}" IsEnabled="{Binding Player.HasTrack}"
+                                            AutomationProperties.Name="Play or pause"
+                                            ToolTip="Play / Pause" Margin="8,0"/>
+                                    <Button Style="{StaticResource IconButtonStyle}" Content="&#xE893;"
+                                            Command="{Binding NextCommand}" IsEnabled="{Binding Player.HasTrack}"
+                                            AutomationProperties.Name="Next track"
+                                            ToolTip="Next"/>
+                                    <Button Style="{StaticResource RepeatPlayerButtonStyle}"
+                                            Content="{Binding Player.Repeat, Converter={StaticResource RepeatGlyph}}"
+                                            Command="{Binding CycleRepeatCommand}" IsEnabled="{Binding Player.HasTrack}"
+                                            AutomationProperties.Name="Repeat"
+                                            ToolTip="{Binding Player.Repeat, Converter={StaticResource RepeatTooltip}}"
+                                            Margin="2,0,0,0"/>
+                                </StackPanel>
+                                <Grid Margin="0,2,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="40"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="40"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Player.PositionText}" FontSize="10.5"
+                                               Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                                    <Slider x:Name="SeekSlider" Grid.Column="1" Style="{StaticResource GoatifySliderStyle}"
+                                            Minimum="0" Maximum="1" Value="0" IsEnabled="{Binding Player.CanSeek}"
+                                            Margin="6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding Player.DurationText}" FontSize="10.5"
+                                               Foreground="{DynamicResource TextTertiaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Zone 3: volume + devices -->
+                        <Border x:Name="UtilityZone" Grid.Column="2" Background="Transparent" Padding="4,0,2,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE767;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                                           Margin="0,0,4,0" ToolTip="Volume — available with a connected Spotify account"/>
+                                <Slider x:Name="VolumeSlider" Width="82" Style="{StaticResource GoatifySliderStyle}"
+                                        Minimum="0" Maximum="100" Value="70" IsEnabled="{Binding Player.IsSpotifySource}"
+                                        VerticalAlignment="Center" Margin="0,0,6,0"
+                                        ToolTip="Volume — available with a connected Spotify account"
+                                        ValueChanged="OnVolumeSliderValueChanged"/>
+                                <ToggleButton x:Name="DevicesButton" Style="{StaticResource DevicesToggleStyle}"
+                                              Content="&#xE772;" ToolTip="Connect to a device" AutomationProperties.Name="Connect to a device" Checked="OnDevicesChecked"
+                                              Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}"/>
+
+                                <Popup x:Name="DevicesPopup"
+                                       PlacementTarget="{Binding ElementName=DevicesButton}"
+                                       Placement="Top"
+                                       HorizontalOffset="-228"
+                                       VerticalOffset="-10"
+                                       StaysOpen="False"
+                                       AllowsTransparency="True"
+                                       PopupAnimation="Fade"
+                                       IsOpen="{Binding IsChecked, ElementName=DevicesButton, Mode=TwoWay}">
+                                    <Border Width="286" Margin="8" Padding="14" CornerRadius="{DynamicResource CornerCard}"
+                                            Background="{DynamicResource GlassStrongBrush}"
+                                            BorderBrush="{DynamicResource SpecularEdgeBrush}" BorderThickness="1">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.5" Color="Black"/>
+                                        </Border.Effect>
+                                        <StackPanel>
+                                            <TextBlock Text="Where should it play?" FontSize="14" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="Goatify plays inside this app by default." FontSize="11"
+                                                       Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,2,0,10"/>
+                                            <ItemsControl ItemsSource="{Binding Devices}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Style="{StaticResource DeviceItemButtonStyle}" Click="OnDeviceItemClick">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Width="32" Height="32" CornerRadius="10" Background="{DynamicResource SurfaceStrongBrush}">
+                                                                    <TextBlock Text="{Binding TypeGlyph}" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                                                               Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold"
+                                                                               Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,1,0,0">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Text" Value="Switch playback"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                                        <Setter Property="Text" Value="Playing here now"/>
+                                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </StackPanel>
+                                                                <TextBlock Grid.Column="2" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                                                           Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"
+                                                                           Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}"/>
+                                                            </Grid>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock Text="No devices found yet. Goatify's own engine shows up here after login." FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="2,6,2,2"
+                                                       Visibility="{Binding Devices, Converter={StaticResource ZeroToVis}}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Popup>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

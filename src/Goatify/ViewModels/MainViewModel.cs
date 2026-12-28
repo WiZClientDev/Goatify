@@ -1,0 +1,1176 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Goatify.Infrastructure;
+using Goatify.Models;
+using Goatify.Services;
+using Goatify.Services.Spotify;
+
+namespace Goatify.ViewModels;
+
+/// <summary>State and commands behind the main window: navigation, library, search, hero and player bar.</summary>
+public sealed class MainViewModel : ObservableObject
+{
+    private const string PageHome = "Home";
+    private const string PageSearch = "Search";
+    private const string PageLibrary = "Library";
+    private const string PageSettings = "Settings";
+
+    private const string TabPlaylists = "Playlists";
+    private const string TabLiked = "Liked";
+    private const string TabRecent = "Recent";
+
+    private readonly AppServices _services;
+    private readonly DispatcherTimer _toastTimer;
+    private CancellationTokenSource? _searchCts;
+
+    private bool _initialized;
+    private int _loadVersion;
+
+    private string _currentPage = PageHome;
+    private bool _isConnected;
+    private UserProfile? _userProfile;
+
+    private bool _isHomeLoading;
+    private bool _isLibraryLoading;
+    private string _homeError = "";
+
+    private List<Track> _recentlyPlayed = new();
+    private List<Track> _topTracks = new();
+    private List<PlaylistSummary> _playlists = new();
+    private List<Track> _savedTracks = new();
+    private List<DeviceInfo> _devices = new();
+    private List<Track> _playlistTracks = new();
+
+    private string _searchQuery = "";
+    private SearchResults _searchResults = new();
+    private bool _isSearching;
+    private string _searchMessage = "";
+
+    private string _libraryTab = TabPlaylists;
+    private PlaylistSummary? _selectedPlaylist;
+    private bool _isPlaylistLoading;
+
+    private string _toastMessage = "";
+    private bool _hasToast;
+
+    public MainViewModel(AppServices services)
+    {
+        _services = services ?? throw new ArgumentNullException(nameof(services));
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            if (_hasToast)
+            {
+                _hasToast = false;
+                OnPropertyChanged(nameof(HasToast));
+            }
+        };
+
+        NavigateCommand = new RelayCommand<string>(p => NavigateTo(p ?? PageHome));
+        ConnectSpotifyCommand = new RelayCommand(() => NavigateTo(PageSettings));
+        RefreshCommand = new AsyncRelayCommand(RefreshCurrentAsync);
+
+        PlayPauseCommand = new AsyncRelayCommand(() => _services.Playback.PlayPauseAsync());
+        NextCommand = new AsyncRelayCommand(() => _services.Playback.NextAsync());
+        PreviousCommand = new AsyncRelayCommand(() => _services.Playback.PreviousAsync());
+        ToggleShuffleCommand = new AsyncRelayCommand(() => _services.Playback.SetShuffleAsync(!Player.Shuffle));
+        CycleRepeatCommand = new AsyncRelayCommand(CycleRepeatAsync);
+        LikeCommand = new AsyncRelayCommand(() => _services.Playback.ToggleSavedAsync());
+
+        HeroPrimaryCommand = new AsyncRelayCommand(HeroPrimaryAsync);
+
+        PlayRecentTrackCommand = new AsyncRelayCommand<Track>(t => PlayFromListAsync(RecentlyPlayed, t));
+        PlayTopTrackCommand = new AsyncRelayCommand<Track>(t => PlayFromListAsync(TopTracks, t));
+        PlaySearchTrackCommand = new AsyncRelayCommand<Track>(t => PlayFromListAsync(SearchResults.Tracks, t));
+        PlaySavedTrackCommand = new AsyncRelayCommand<Track>(t => PlayFromListAsync(SavedTracks, t));
+        PlayPlaylistTrackCommand = new AsyncRelayCommand<Track>(t => PlayFromListAsync(PlaylistTracks, t));
+
+        PlayPlaylistCommand = new AsyncRelayCommand<PlaylistSummary>(PlayPlaylistAsync);
+        OpenPlaylistCommand = new AsyncRelayCommand<PlaylistSummary>(OpenPlaylistAsync);
+        ClosePlaylistCommand = new RelayCommand(ClosePlaylist);
+        PlayAlbumCommand = new AsyncRelayCommand<AlbumSummary>(PlayAlbumAsync);
+        PlayArtistCommand = new AsyncRelayCommand<ArtistSummary>(PlayArtistAsync);
+
+        RetrySearchCommand = new RelayCommand(RestartSearch);
+        ClearSearchCommand = new RelayCommand(() => SearchQuery = "");
+        SearchSuggestionCommand = new RelayCommand<string>(q =>
+        {
+            if (!string.IsNullOrWhiteSpace(q)) SearchQuery = q;
+        });
+
+        TransferDeviceCommand = new AsyncRelayCommand<DeviceInfo>(TransferDeviceAsync);
+        OpenSpotifyCommand = new RelayCommand(OpenSpotify);
+    }
+
+    // ---------------------------------------------------------------------
+    // Core services and navigation
+    // ---------------------------------------------------------------------
+
+    public PlayerState Player => _services.Player;
+    public bool IsDemoMode => _services.IsDemoMode;
+    public bool ShowEffects => !_services.Settings.Settings.ReduceEffects;
+
+    public string CurrentPage => _currentPage;
+
+    public string CurrentPageTitle => _currentPage switch
+    {
+        PageSearch => "Search",
+        PageLibrary => "Library",
+        PageSettings => "Settings",
+        _ => "Home"
+    };
+
+    public bool IsHomePage
+    {
+        get => _currentPage == PageHome;
+        set { if (value) NavigateTo(PageHome); }
+    }
+
+    public bool IsSearchPage
+    {
+        get => _currentPage == PageSearch;
+        set { if (value) NavigateTo(PageSearch); }
+    }
+
+    public bool IsLibraryPage
+    {
+        get => _currentPage == PageLibrary;
+        set { if (value) NavigateTo(PageLibrary); }
+    }
+
+    public bool IsSettingsPage
+    {
+        get => _currentPage == PageSettings;
+        set { if (value) NavigateTo(PageSettings); }
+    }
+
+    public void NavigateTo(string page)
+    {
+        var canonical = page?.Trim().ToLowerInvariant() switch
+        {
+            "search" => PageSearch,
+            "library" => PageLibrary,
+            "settings" => PageSettings,
+            _ => PageHome
+        };
+
+        if (_currentPage == canonical) return;
+        _currentPage = canonical;
+        OnPropertyChanged(nameof(CurrentPage));
+        OnPropertyChanged(nameof(CurrentPageTitle));
+        OnPropertyChanged(nameof(IsHomePage));
+        OnPropertyChanged(nameof(IsSearchPage));
+        OnPropertyChanged(nameof(IsLibraryPage));
+        OnPropertyChanged(nameof(IsSettingsPage));
+    }
+
+    // ---------------------------------------------------------------------
+    // Connection, profile, greeting
+    // ---------------------------------------------------------------------
+
+    public bool IsConnected => _isConnected;
+    public bool IsNotConnected => !_isConnected;
+
+    public UserProfile? UserProfile => _userProfile;
+
+    public string ProfileName => _userProfile?.DisplayName?.Trim() is { Length: > 0 } name
+        ? name
+        : (IsConnected ? "Spotify listener" : "Connect Spotify");
+
+    public string ProfileInitial
+    {
+        get
+        {
+            var name = _userProfile?.DisplayName?.Trim();
+            if (!string.IsNullOrEmpty(name)) return char.ToUpperInvariant(name[0]).ToString();
+            return IsConnected ? "S" : "?";
+        }
+    }
+
+    public string ProfilePlanText
+    {
+        get
+        {
+            if (IsDemoMode) return "Demo preview · Premium";
+            if (!IsConnected) return "Unlock your library";
+            return _userProfile?.IsPremium == true ? "Premium account" : "Spotify account";
+        }
+    }
+
+    public string Greeting
+    {
+        get
+        {
+            var hour = DateTime.Now.Hour;
+            if (hour < 5) return "Good night";
+            if (hour < 12) return "Good morning";
+            if (hour < 18) return "Good afternoon";
+            return "Good evening";
+        }
+    }
+
+    public string GreetingLine => $"{Greeting}, {_userProfile?.FirstName ?? "there"}";
+    public string GreetingSubtitle => IsDemoMode
+        ? "You are exploring a preview with original sample music."
+        : "Ready when you are. Here is what has been playing lately.";
+
+    private void SetConnected(bool connected)
+    {
+        if (_isConnected == connected) return;
+        _isConnected = connected;
+        OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(IsNotConnected));
+        OnPropertyChanged(nameof(ProfileName));
+        OnPropertyChanged(nameof(ProfileInitial));
+        OnPropertyChanged(nameof(ProfilePlanText));
+        OnPropertyChanged(nameof(GreetingLine));
+        RaiseHomeFlags();
+        RaiseLibraryFlags();
+        RaiseSearchFlags();
+    }
+
+    private void SetProfile(UserProfile? profile)
+    {
+        _userProfile = profile;
+        OnPropertyChanged(nameof(UserProfile));
+        OnPropertyChanged(nameof(ProfileName));
+        OnPropertyChanged(nameof(ProfileInitial));
+        OnPropertyChanged(nameof(ProfilePlanText));
+        OnPropertyChanged(nameof(GreetingLine));
+    }
+
+    // ---------------------------------------------------------------------
+    // Home data and hero
+    // ---------------------------------------------------------------------
+
+    public bool IsHomeLoading
+    {
+        get => _isHomeLoading;
+        private set
+        {
+            if (_isHomeLoading == value) return;
+            _isHomeLoading = value;
+            OnPropertyChanged();
+            RaiseHomeFlags();
+            RaiseLibraryFlags();
+        }
+    }
+
+    public bool IsLibraryLoading
+    {
+        get => _isLibraryLoading;
+        private set
+        {
+            if (_isLibraryLoading == value) return;
+            _isLibraryLoading = value;
+            OnPropertyChanged();
+            RaiseLibraryFlags();
+        }
+    }
+
+    public string HomeError
+    {
+        get => _homeError;
+        private set
+        {
+            if (_homeError == value) return;
+            _homeError = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasHomeError));
+        }
+    }
+
+    public bool HasHomeError => !string.IsNullOrWhiteSpace(_homeError);
+
+    public List<Track> RecentlyPlayed
+    {
+        get => _recentlyPlayed;
+        private set
+        {
+            _recentlyPlayed = value ?? new List<Track>();
+            OnPropertyChanged();
+            UpdateHero();
+            RaiseHomeFlags();
+            RaiseLibraryFlags();
+        }
+    }
+
+    public List<Track> TopTracks
+    {
+        get => _topTracks;
+        private set
+        {
+            _topTracks = value ?? new List<Track>();
+            OnPropertyChanged();
+            RaiseHomeFlags();
+        }
+    }
+
+    public List<PlaylistSummary> Playlists
+    {
+        get => _playlists;
+        private set
+        {
+            _playlists = value ?? new List<PlaylistSummary>();
+            OnPropertyChanged();
+            RaiseHomeFlags();
+            RaiseLibraryFlags();
+        }
+    }
+
+    public List<Track> SavedTracks
+    {
+        get => _savedTracks;
+        private set
+        {
+            _savedTracks = value ?? new List<Track>();
+            OnPropertyChanged();
+            RaiseLibraryFlags();
+        }
+    }
+
+    public List<DeviceInfo> Devices
+    {
+        get => _devices;
+        private set
+        {
+            _devices = value ?? new List<DeviceInfo>();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ShowEmptyHomeHero => IsConnected && !IsHomeLoading && !HeroHasTrack &&
+                                      RecentlyPlayed.Count == 0 && TopTracks.Count == 0 && Playlists.Count == 0;
+
+    private Track? HeroFallback => Player.HasTrack ? null : RecentlyPlayed.FirstOrDefault();
+
+    public bool HeroHasTrack => Player.HasTrack || HeroFallback != null;
+    public bool HeroIsNowPlaying => Player.HasTrack;
+    public string HeroOverline => Player.HasTrack ? "NOW PLAYING" : "PICK UP WHERE YOU LEFT OFF";
+    public string HeroTitle => Player.HasTrack ? Player.Title : HeroFallback?.Title ?? "Start listening";
+    public string HeroArtist => Player.HasTrack ? Player.Artist : HeroFallback?.Artist ?? "";
+    public string HeroAlbum => Player.HasTrack ? Player.Album : HeroFallback?.Album ?? "";
+    public string HeroImageUrl => Player.HasTrack ? Player.AlbumArtUrl : HeroFallback?.AlbumArtUrl ?? "";
+    public ImageSource? HeroImage => Player.HasTrack ? Player.AlbumArt : null;
+    public bool HeroIsPlaying => Player.HasTrack && Player.IsPlaying;
+    public bool HeroCanLike => Player.HasTrack && Player.CanLike;
+    public bool HeroIsSaved => Player.HasTrack && Player.IsSaved;
+    public double HeroProgress => Player.HasTrack ? Player.Progress : 0;
+    public string HeroPositionText => Player.HasTrack ? Player.PositionText : "0:00";
+    public string HeroDurationText => Player.HasTrack ? Player.DurationText : HeroFallback?.DurationText ?? "";
+    public string HeroSourceBadge => Player.HasTrack && !string.IsNullOrWhiteSpace(Player.SourceBadge)
+        ? Player.SourceBadge
+        : "From your library";
+    public bool HeroShowProgress => Player.HasTrack;
+
+    private void UpdateHero()
+    {
+        OnPropertyChanged(nameof(HeroHasTrack));
+        OnPropertyChanged(nameof(HeroIsNowPlaying));
+        OnPropertyChanged(nameof(HeroOverline));
+        OnPropertyChanged(nameof(HeroTitle));
+        OnPropertyChanged(nameof(HeroArtist));
+        OnPropertyChanged(nameof(HeroAlbum));
+        OnPropertyChanged(nameof(HeroImageUrl));
+        OnPropertyChanged(nameof(HeroImage));
+        OnPropertyChanged(nameof(HeroIsPlaying));
+        OnPropertyChanged(nameof(HeroCanLike));
+        OnPropertyChanged(nameof(HeroIsSaved));
+        OnPropertyChanged(nameof(HeroProgress));
+        OnPropertyChanged(nameof(HeroPositionText));
+        OnPropertyChanged(nameof(HeroDurationText));
+        OnPropertyChanged(nameof(HeroSourceBadge));
+        OnPropertyChanged(nameof(HeroShowProgress));
+        OnPropertyChanged(nameof(ShowEmptyHomeHero));
+    }
+
+    private void RaiseHomeFlags()
+    {
+        OnPropertyChanged(nameof(ShowEmptyHomeHero));
+    }
+
+    // ---------------------------------------------------------------------
+    // Library / playlist detail
+    // ---------------------------------------------------------------------
+
+    public List<Track> PlaylistTracks
+    {
+        get => _playlistTracks;
+        private set
+        {
+            _playlistTracks = value ?? new List<Track>();
+            OnPropertyChanged();
+        }
+    }
+
+    public string LibraryTab => _libraryTab;
+
+    public bool IsPlaylistsTab
+    {
+        get => _libraryTab == TabPlaylists;
+        set { if (value) SelectLibraryTab(TabPlaylists); }
+    }
+
+    public bool IsLikedTab
+    {
+        get => _libraryTab == TabLiked;
+        set { if (value) SelectLibraryTab(TabLiked); }
+    }
+
+    public bool IsRecentTab
+    {
+        get => _libraryTab == TabRecent;
+        set { if (value) SelectLibraryTab(TabRecent); }
+    }
+
+    public PlaylistSummary? SelectedPlaylist => _selectedPlaylist;
+    public bool IsPlaylistDetail => _selectedPlaylist != null;
+    public bool IsPlaylistsGridVisible => _selectedPlaylist == null && _libraryTab == TabPlaylists;
+    public bool IsLikedVisible => _selectedPlaylist == null && _libraryTab == TabLiked;
+    public bool IsRecentVisible => _selectedPlaylist == null && _libraryTab == TabRecent;
+
+    public bool IsPlaylistLoading
+    {
+        get => _isPlaylistLoading;
+        private set
+        {
+            if (_isPlaylistLoading == value) return;
+            _isPlaylistLoading = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ShowLibraryLoading => IsConnected && IsLibraryLoading && _selectedPlaylist == null &&
+                                      Playlists.Count == 0 && SavedTracks.Count == 0 && RecentlyPlayed.Count == 0;
+
+    public void SelectLibraryTab(string tab)
+    {
+        var canonical = tab?.Trim().ToLowerInvariant() switch
+        {
+            "liked" => TabLiked,
+            "recent" => TabRecent,
+            _ => TabPlaylists
+        };
+
+        _libraryTab = canonical;
+        OnPropertyChanged(nameof(LibraryTab));
+        OnPropertyChanged(nameof(IsPlaylistsTab));
+        OnPropertyChanged(nameof(IsLikedTab));
+        OnPropertyChanged(nameof(IsRecentTab));
+
+        if (_selectedPlaylist != null)
+        {
+            _selectedPlaylist = null;
+            OnPropertyChanged(nameof(SelectedPlaylist));
+            PlaylistTracks = new List<Track>();
+            IsPlaylistLoading = false;
+        }
+
+        RaiseLibraryFlags();
+    }
+
+    private void SetSelectedPlaylist(PlaylistSummary? playlist)
+    {
+        _selectedPlaylist = playlist;
+        OnPropertyChanged(nameof(SelectedPlaylist));
+        RaiseLibraryFlags();
+    }
+
+    private void RaiseLibraryFlags()
+    {
+        OnPropertyChanged(nameof(IsPlaylistDetail));
+        OnPropertyChanged(nameof(IsPlaylistsGridVisible));
+        OnPropertyChanged(nameof(IsLikedVisible));
+        OnPropertyChanged(nameof(IsRecentVisible));
+        OnPropertyChanged(nameof(ShowLibraryLoading));
+    }
+
+    private async Task OpenPlaylistAsync(PlaylistSummary? playlist)
+    {
+        if (playlist == null) return;
+        NavigateTo(PageLibrary);
+        SelectLibraryTab(TabPlaylists);
+        SetSelectedPlaylist(playlist);
+        PlaylistTracks = new List<Track>();
+        await LoadPlaylistTracksAsync(playlist);
+    }
+
+    private async Task LoadPlaylistTracksAsync(PlaylistSummary playlist)
+    {
+        IsPlaylistLoading = true;
+        try
+        {
+            List<Track> tracks;
+            if (IsDemoMode)
+            {
+                tracks = DemoData.GetPlaylistTracks(playlist);
+            }
+            else
+            {
+                tracks = await _services.Spotify.GetPlaylistTracksAsync(playlist.Id) ?? new List<Track>();
+            }
+
+            if (_selectedPlaylist?.Id == playlist.Id)
+            {
+                PlaylistTracks = tracks;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_selectedPlaylist?.Id == playlist.Id)
+            {
+                PlaylistTracks = new List<Track>();
+                ShowToast(Friendly(ex));
+            }
+        }
+        finally
+        {
+            if (_selectedPlaylist?.Id == playlist.Id)
+            {
+                IsPlaylistLoading = false;
+            }
+        }
+    }
+
+    private void ClosePlaylist()
+    {
+        SetSelectedPlaylist(null);
+        PlaylistTracks = new List<Track>();
+        IsPlaylistLoading = false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Search
+    // ---------------------------------------------------------------------
+
+    public string SearchQuery
+    {
+        get => _searchQuery;
+        set
+        {
+            value ??= "";
+            if (_searchQuery == value) return;
+            _searchQuery = value;
+            OnPropertyChanged();
+            RestartSearch();
+        }
+    }
+
+    public SearchResults SearchResults
+    {
+        get => _searchResults;
+        private set
+        {
+            _searchResults = value ?? new SearchResults();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool IsSearching
+    {
+        get => _isSearching;
+        private set
+        {
+            if (_isSearching == value) return;
+            _isSearching = value;
+            OnPropertyChanged();
+            RaiseSearchFlags();
+        }
+    }
+
+    public string SearchMessage
+    {
+        get => _searchMessage;
+        private set
+        {
+            _searchMessage = value ?? "";
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ShowSearchConnectPrompt => !IsConnected;
+    public bool ShowSearchEmptyPrompt => IsConnected && string.IsNullOrWhiteSpace(SearchQuery);
+
+    public IReadOnlyList<string> SearchSuggestions => IsDemoMode
+        ? new[] { "Nova Hart", "Night Swim", "Afterglow", "Soft Focus", "Golden Hour" }
+        : new[] { "Lo-fi beats", "Jazz", "Indie", "Focus", "Workout" };
+
+    public bool HasSearchResults => IsConnected && !IsSearching && !string.IsNullOrWhiteSpace(SearchQuery) &&
+                                    string.IsNullOrEmpty(SearchMessage) && _searchResults != null && !_searchResults.IsEmpty;
+
+    public bool ShowSearchNoResults => IsConnected && !IsSearching && !string.IsNullOrWhiteSpace(SearchQuery) &&
+                                       string.IsNullOrEmpty(SearchMessage) && (_searchResults == null || _searchResults.IsEmpty);
+
+    public bool ShowSearchError => !IsSearching && !string.IsNullOrWhiteSpace(SearchQuery) &&
+                                   !string.IsNullOrEmpty(SearchMessage);
+
+    private void RaiseSearchFlags()
+    {
+        OnPropertyChanged(nameof(ShowSearchConnectPrompt));
+        OnPropertyChanged(nameof(ShowSearchEmptyPrompt));
+        OnPropertyChanged(nameof(HasSearchResults));
+        OnPropertyChanged(nameof(ShowSearchNoResults));
+        OnPropertyChanged(nameof(ShowSearchError));
+    }
+
+    private void RestartSearch()
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        var token = cts.Token;
+
+        SearchMessage = "";
+        var query = _searchQuery.Trim();
+        if (query.Length == 0)
+        {
+            SearchResults = new SearchResults();
+            IsSearching = false;
+            RaiseSearchFlags();
+            return;
+        }
+
+        IsSearching = true;
+        RaiseSearchFlags();
+        _ = SearchAfterDelayAsync(query, token);
+    }
+
+    private async Task SearchAfterDelayAsync(string query, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(350, token);
+            if (token.IsCancellationRequested) return;
+
+            SearchResults results;
+            if (IsDemoMode)
+            {
+                results = DemoData.Search(query);
+            }
+            else if (!IsConnected)
+            {
+                results = new SearchResults();
+            }
+            else
+            {
+                results = await _services.Spotify.SearchAsync(query, token) ?? new SearchResults();
+            }
+
+            if (token.IsCancellationRequested) return;
+            SearchResults = results;
+            SearchMessage = "";
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            if (token.IsCancellationRequested) return;
+            SearchResults = new SearchResults();
+            SearchMessage = Friendly(ex);
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested)
+            {
+                IsSearching = false;
+                RaiseSearchFlags();
+            }
+        }
+    }
+
+    private void ResetSearchState()
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = null;
+        SearchResults = new SearchResults();
+        SearchMessage = "";
+        IsSearching = false;
+        RaiseSearchFlags();
+    }
+
+    // ---------------------------------------------------------------------
+    // Startup and loading
+    // ---------------------------------------------------------------------
+
+    public async Task InitializeAsync()
+    {
+        if (_initialized) return;
+        _initialized = true;
+
+        try
+        {
+            await _services.InitializationTask;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Service initialization task failed", ex);
+        }
+
+        Player.PropertyChanged += OnPlayerPropertyChanged;
+        _services.Auth.AuthStateChanged += OnAuthStateChanged;
+        _services.Playback.UserMessage += OnPlaybackUserMessage;
+        _services.Settings.Changed += OnSettingsChanged;
+
+        if (IsDemoMode)
+        {
+            SetConnected(true);
+            SetProfile(DemoData.Profile);
+            _recentlyPlayed = DemoData.RecentlyPlayed.ToList();
+            OnPropertyChanged(nameof(RecentlyPlayed));
+            _topTracks = DemoData.TopTracks.ToList();
+            OnPropertyChanged(nameof(TopTracks));
+            _playlists = DemoData.Playlists.ToList();
+            OnPropertyChanged(nameof(Playlists));
+            _savedTracks = DemoData.SavedTracks.ToList();
+            OnPropertyChanged(nameof(SavedTracks));
+            Devices = CloneDevices(DemoData.Devices);
+            UpdateHero();
+            RaiseHomeFlags();
+            RaiseLibraryFlags();
+            RaiseSearchFlags();
+            return;
+        }
+
+        var connected = _services.Auth.IsAuthenticated;
+        SetConnected(connected);
+        if (connected)
+        {
+            await LoadAccountDataAsync();
+        }
+        else
+        {
+            UpdateHero();
+            RaiseHomeFlags();
+        }
+    }
+
+    private async Task LoadAccountDataAsync()
+    {
+        var version = Interlocked.Increment(ref _loadVersion);
+        IsHomeLoading = true;
+        IsLibraryLoading = true;
+        HomeError = "";
+
+        try
+        {
+            var profileTask = TryLoadAsync(() => _services.Spotify.GetProfileAsync());
+            var recentTask = TryLoadAsync(() => _services.Spotify.GetRecentlyPlayedAsync(8));
+            var topTask = TryLoadAsync(() => _services.Spotify.GetTopTracksAsync(8));
+            var playlistsTask = TryLoadAsync(() => _services.Spotify.GetPlaylistsAsync(12));
+            var savedTask = TryLoadAsync(() => _services.Spotify.GetSavedTracksAsync(50));
+
+            await Task.WhenAll(profileTask, recentTask, topTask, playlistsTask, savedTask);
+
+            if (version != _loadVersion) return;
+
+            var errors = new[]
+            {
+                profileTask.Result.Error,
+                recentTask.Result.Error,
+                topTask.Result.Error,
+                playlistsTask.Result.Error,
+                savedTask.Result.Error
+            };
+            var firstError = errors.FirstOrDefault(e => !string.IsNullOrWhiteSpace(e));
+
+            if (profileTask.Result.Value != null) SetProfile(profileTask.Result.Value);
+            RecentlyPlayed = recentTask.Result.Value ?? new List<Track>();
+            TopTracks = topTask.Result.Value ?? new List<Track>();
+            Playlists = playlistsTask.Result.Value ?? new List<PlaylistSummary>();
+            SavedTracks = savedTask.Result.Value ?? new List<Track>();
+
+            HomeError = firstError == null ? "" : firstError + " Pull refresh to try again.";
+        }
+        catch (Exception ex)
+        {
+            if (version == _loadVersion) HomeError = Friendly(ex);
+            Log.Warn("Loading account data failed", ex);
+        }
+        finally
+        {
+            if (version == _loadVersion)
+            {
+                IsHomeLoading = false;
+                IsLibraryLoading = false;
+                UpdateHero();
+                RaiseHomeFlags();
+                RaiseLibraryFlags();
+            }
+        }
+    }
+
+    private static async Task<(T? Value, string? Error)> TryLoadAsync<T>(Func<Task<T>> factory)
+    {
+        try
+        {
+            return (await factory(), null);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Spotify library request failed", ex);
+            return (default, Friendly(ex));
+        }
+    }
+
+    private void OnAuthStateChanged(object? sender, EventArgs e)
+    {
+        RunOnUi(async () =>
+        {
+            if (IsDemoMode || !_initialized) return;
+            try
+            {
+                var connected = _services.Auth.IsAuthenticated;
+                if (connected)
+                {
+                    SetConnected(true);
+                    await LoadAccountDataAsync();
+                    if (!string.IsNullOrWhiteSpace(SearchQuery)) RestartSearch();
+                }
+                else
+                {
+                    SetConnected(false);
+                    ClearAccountData();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Auth state refresh failed", ex);
+            }
+        });
+    }
+
+    private void ClearAccountData()
+    {
+        Interlocked.Increment(ref _loadVersion);
+        IsHomeLoading = false;
+        IsLibraryLoading = false;
+        HomeError = "";
+        SetProfile(null);
+        _recentlyPlayed = new List<Track>();
+        OnPropertyChanged(nameof(RecentlyPlayed));
+        _topTracks = new List<Track>();
+        OnPropertyChanged(nameof(TopTracks));
+        _playlists = new List<PlaylistSummary>();
+        OnPropertyChanged(nameof(Playlists));
+        _savedTracks = new List<Track>();
+        OnPropertyChanged(nameof(SavedTracks));
+        Devices = new List<DeviceInfo>();
+        _selectedPlaylist = null;
+        OnPropertyChanged(nameof(SelectedPlaylist));
+        PlaylistTracks = new List<Track>();
+        IsPlaylistLoading = false;
+        _libraryTab = TabPlaylists;
+        OnPropertyChanged(nameof(LibraryTab));
+        OnPropertyChanged(nameof(IsPlaylistsTab));
+        OnPropertyChanged(nameof(IsLikedTab));
+        OnPropertyChanged(nameof(IsRecentTab));
+        ResetSearchState();
+        UpdateHero();
+        RaiseHomeFlags();
+        RaiseLibraryFlags();
+    }
+
+    private async Task RefreshCurrentAsync()
+    {
+        if (IsDemoMode)
+        {
+            _recentlyPlayed = DemoData.RecentlyPlayed.ToList();
+            OnPropertyChanged(nameof(RecentlyPlayed));
+            _topTracks = DemoData.TopTracks.ToList();
+            OnPropertyChanged(nameof(TopTracks));
+            _playlists = DemoData.Playlists.ToList();
+            OnPropertyChanged(nameof(Playlists));
+            _savedTracks = DemoData.SavedTracks.ToList();
+            OnPropertyChanged(nameof(SavedTracks));
+            Devices = CloneDevices(DemoData.Devices);
+            UpdateHero();
+            RaiseHomeFlags();
+            RaiseLibraryFlags();
+            if (_selectedPlaylist != null) await LoadPlaylistTracksAsync(_selectedPlaylist);
+            return;
+        }
+
+        if (!IsConnected) return;
+        await LoadAccountDataAsync();
+        if (_selectedPlaylist != null) await LoadPlaylistTracksAsync(_selectedPlaylist);
+    }
+
+    // ---------------------------------------------------------------------
+    // Playback commands
+    // ---------------------------------------------------------------------
+
+    private async Task CycleRepeatAsync()
+    {
+        var next = Player.Repeat switch
+        {
+            RepeatMode.Off => RepeatMode.Context,
+            RepeatMode.Context => RepeatMode.Track,
+            _ => RepeatMode.Off
+        };
+        await _services.Playback.SetRepeatAsync(next);
+    }
+
+    private async Task HeroPrimaryAsync()
+    {
+        if (Player.HasTrack)
+        {
+            await _services.Playback.PlayPauseAsync();
+            return;
+        }
+
+        if (RecentlyPlayed.Count > 0)
+        {
+            await _services.Playback.PlayTrackListAsync(RecentlyPlayed, 0);
+            return;
+        }
+
+        NavigateTo(PageSearch);
+    }
+
+    public async Task SeekAsync(int positionMs)
+    {
+        await _services.Playback.SeekAsync(positionMs);
+    }
+
+    public async Task SetVolumeAsync(int percent)
+    {
+        await _services.Playback.SetVolumeAsync(percent);
+    }
+
+    private async Task PlayFromListAsync(IReadOnlyList<Track>? list, Track? track)
+    {
+        if (track == null || list == null || list.Count == 0) return;
+        var index = 0;
+        for (var i = 0; i < list.Count; i++)
+        {
+            var candidate = list[i];
+            if (ReferenceEquals(candidate, track) ||
+                (!string.IsNullOrEmpty(track.Id) && candidate.Id == track.Id && candidate.Uri == track.Uri))
+            {
+                index = i;
+                break;
+            }
+        }
+        await _services.Playback.PlayTrackListAsync(list, index);
+    }
+
+    private async Task PlayPlaylistAsync(PlaylistSummary? playlist)
+    {
+        if (playlist == null) return;
+        if (IsDemoMode)
+        {
+            var tracks = DemoData.GetPlaylistTracks(playlist);
+            await _services.Playback.PlayTrackListAsync(tracks, 0);
+            return;
+        }
+        await _services.Playback.PlayContextAsync(playlist.Uri);
+    }
+
+    private async Task PlayAlbumAsync(AlbumSummary? album)
+    {
+        if (album == null) return;
+        if (IsDemoMode)
+        {
+            var tracks = DemoData.Tracks.Where(t => t.Album == album.Name || t.Artist == album.Artist).ToList();
+            if (tracks.Count == 0) tracks = DemoData.Tracks.Take(6).ToList();
+            await _services.Playback.PlayTrackListAsync(tracks, 0);
+            return;
+        }
+        await _services.Playback.PlayContextAsync(album.Uri);
+    }
+
+    private async Task PlayArtistAsync(ArtistSummary? artist)
+    {
+        if (artist == null) return;
+        if (IsDemoMode)
+        {
+            var tracks = DemoData.Tracks.Where(t => t.Artist == artist.Name).ToList();
+            if (tracks.Count == 0) tracks = DemoData.Tracks.Take(6).ToList();
+            await _services.Playback.PlayTrackListAsync(tracks, 0);
+            return;
+        }
+        await _services.Playback.PlayContextAsync(artist.Uri);
+    }
+
+    private void OpenSpotify()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = "spotify:", UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Could not launch Spotify", ex);
+            ShowToast("Could not open the Spotify desktop app. Check that it is installed.");
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Devices
+    // ---------------------------------------------------------------------
+
+    public async Task LoadDevicesAsync()
+    {
+        if (IsDemoMode)
+        {
+            Devices = CloneDevices(DemoData.Devices);
+            return;
+        }
+        if (!IsConnected) return;
+
+        try
+        {
+            var list = await _services.Spotify.GetDevicesAsync();
+            Devices = list ?? new List<DeviceInfo>();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Loading devices failed", ex);
+            ShowToast(Friendly(ex));
+        }
+    }
+
+    private async Task TransferDeviceAsync(DeviceInfo? device)
+    {
+        if (device == null) return;
+
+        if (IsDemoMode)
+        {
+            var wasActive = device.IsActive;
+            Devices = Devices.Select(d => new DeviceInfo
+            {
+                Id = d.Id,
+                Name = d.Name,
+                Type = d.Type,
+                IsRestricted = d.IsRestricted,
+                VolumePercent = d.VolumePercent,
+                IsActive = d.Id == device.Id
+            }).ToList();
+            ShowToast(wasActive ? $"{device.DisplayName} is already playing." : $"Playback moved to {device.DisplayName}.");
+            return;
+        }
+
+        if (!IsConnected) return;
+        if (device.IsActive)
+        {
+            ShowToast($"{device.DisplayName} is already active.");
+            return;
+        }
+
+        await _services.Playback.TransferToDeviceAsync(device);
+        await LoadDevicesAsync();
+    }
+
+    private static List<DeviceInfo> CloneDevices(IEnumerable<DeviceInfo> source)
+        => source.Select(d => new DeviceInfo
+        {
+            Id = d.Id,
+            Name = d.Name,
+            Type = d.Type,
+            IsActive = d.IsActive,
+            IsRestricted = d.IsRestricted,
+            VolumePercent = d.VolumePercent
+        }).ToList();
+
+    // ---------------------------------------------------------------------
+    // Events, toast, helpers
+    // ---------------------------------------------------------------------
+
+    private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(PlayerState.PositionMs) or nameof(PlayerState.Progress) or nameof(PlayerState.PositionText))
+        {
+            OnPropertyChanged(nameof(HeroProgress));
+            OnPropertyChanged(nameof(HeroPositionText));
+            return;
+        }
+
+        UpdateHero();
+    }
+
+    private void OnPlaybackUserMessage(object? sender, string message)
+    {
+        RunOnUi(() => ShowToast(message));
+    }
+
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        RunOnUi(() => OnPropertyChanged(nameof(ShowEffects)));
+    }
+
+    private void ShowToast(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        _toastMessage = message;
+        OnPropertyChanged(nameof(ToastMessage));
+        _hasToast = true;
+        OnPropertyChanged(nameof(HasToast));
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    public string ToastMessage => _toastMessage;
+    public bool HasToast => _hasToast;
+
+    private static string Friendly(Exception ex)
+    {
+        if (ex is SpotifyApiException api && !string.IsNullOrWhiteSpace(api.FriendlyMessage))
+            return api.FriendlyMessage;
+        if (ex is OperationCanceledException or TaskCanceledException)
+            return "Spotify took too long to answer. Try again.";
+        if (ex is System.Net.Http.HttpRequestException)
+            return "Could not reach Spotify. Check your internet connection.";
+        if (ex is SpotifyApiException { IsNoActiveDevice: true })
+            return "No active Spotify device. Open Spotify, start a song, then try again.";
+        if (ex is SpotifyApiException { IsPremiumRequired: true })
+            return "Spotify Premium is required for that action.";
+        return "Spotify did not answer as expected. Try again in a moment.";
+    }
+
+    private static void RunOnUi(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess()) action();
+        else dispatcher.BeginInvoke(action);
+    }
+
+    // ---------------------------------------------------------------------
+    // Commands
+    // ---------------------------------------------------------------------
+
+    public ICommand NavigateCommand { get; }
+    public ICommand ConnectSpotifyCommand { get; }
+    public ICommand RefreshCommand { get; }
+    public ICommand PlayPauseCommand { get; }
+    public ICommand NextCommand { get; }
+    public ICommand PreviousCommand { get; }
+    public ICommand ToggleShuffleCommand { get; }
+    public ICommand CycleRepeatCommand { get; }
+    public ICommand LikeCommand { get; }
+    public ICommand HeroPrimaryCommand { get; }
+    public ICommand PlayRecentTrackCommand { get; }
+    public ICommand PlayTopTrackCommand { get; }
+    public ICommand PlaySearchTrackCommand { get; }
+    public ICommand PlaySavedTrackCommand { get; }
+    public ICommand PlayPlaylistTrackCommand { get; }
+    public ICommand PlayPlaylistCommand { get; }
+    public ICommand OpenPlaylistCommand { get; }
+    public ICommand ClosePlaylistCommand { get; }
+    public ICommand PlayAlbumCommand { get; }
+    public ICommand PlayArtistCommand { get; }
+    public ICommand RetrySearchCommand { get; }
+    public ICommand ClearSearchCommand { get; }
+    public ICommand SearchSuggestionCommand { get; }
+    public ICommand TransferDeviceCommand { get; }
+    public ICommand OpenSpotifyCommand { get; }
+}

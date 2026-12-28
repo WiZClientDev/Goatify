@@ -1,0 +1,1416 @@
+<UserControl x:Class="Goatify.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+
+    <UserControl.Resources>
+        <!-- Local settings-only styles. All colors come from DynamicResource keys so style packs change them live. -->
+        <Style x:Key="PackCardButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="164"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="Padding" Value="10"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceElevatedBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Card" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Card" Property="BorderThickness" Value="2"/>
+                                <Setter TargetName="Card" Property="Padding" Value="9"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SwatchButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Ring" Width="34" Height="34" CornerRadius="17" BorderThickness="2"
+                                BorderBrush="Transparent" Background="Transparent" Padding="4">
+                            <Grid>
+                                <Ellipse Fill="{TemplateBinding Background}"/>
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ChoiceChipStyle" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,7,7"/>
+            <Setter Property="Padding" Value="13,7"/>
+            <Setter Property="FontFamily" Value="{StaticResource TextFont}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceElevatedBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chip" CornerRadius="10" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="KeyCapStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="7"/>
+            <Setter Property="MinWidth" Value="28"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="8,0"/>
+        </Style>
+
+        <Style x:Key="KeyCapTextStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource TextFont}"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="KeyPlusStyle" TargetType="TextBlock">
+            <Setter Property="Text" Value="+"/>
+            <Setter Property="FontFamily" Value="{StaticResource TextFont}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="5,0,5,0"/>
+        </Style>
+
+        <Style x:Key="StepNumberStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource TextFont}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="996"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Margin="28,4,28,36">
+
+                <!-- ============================== Header ============================== -->
+                <StackPanel Margin="0,0,0,18">
+                    <TextBlock Text="Settings" Style="{StaticResource H1TextStyle}" FontSize="30"/>
+                    <TextBlock Text="Make Goatify yours. Every change applies live and saves automatically."
+                               Style="{StaticResource BodySecondaryTextStyle}" Margin="0,4,0,0"/>
+                </StackPanel>
+
+                <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="12" Padding="12,9" Margin="0,0,0,18"
+                        Visibility="{Binding IsDemoMode, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Demo preview · sample data, account actions are disabled."
+                                   Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============================== Account ============================== -->
+                <StackPanel Margin="0,0,0,26">
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource AccentSoftBrush}">
+                            <TextBlock Text="&#xE77B;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="SPOTIFY ACCOUNT" Style="{StaticResource OverlineTextStyle}"/>
+                            <TextBlock Text="Log in once, play inside Goatify" Style="{StaticResource H2TextStyle}" FontSize="18" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="22">
+                        <StackPanel>
+
+                            <!-- Not connected -->
+                            <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource InvBoolToVis}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="46" Height="46" CornerRadius="14" Background="{DynamicResource AccentGradientBrush}" VerticalAlignment="Top">
+                                        <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="19"
+                                                   Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                                        <TextBlock Text="Goatify has its own music engine." Style="{StaticResource H2TextStyle}" FontSize="19"/>
+                                        <TextBlock Style="{StaticResource BodySecondaryTextStyle}" Margin="0,5,0,0" TextWrapping="Wrap" LineHeight="20"
+                                                   Text="Log in with Spotify and play without opening the Spotify app. You need Spotify Premium and a free Spotify developer app (Client ID) — a one-time setup."/>
+                                        <WrapPanel Margin="0,10,0,0">
+                                            <Border Style="{StaticResource PillBadgeStyle}" Background="{DynamicResource SuccessSoftBrush}" Margin="0,0,6,6">
+                                                <TextBlock Text="Own audio engine" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                                            </Border>
+                                            <Border Style="{StaticResource PillBadgeStyle}" Margin="0,0,6,6">
+                                                <TextBlock Text="No Spotify desktop app" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                            <Border Style="{StaticResource PillBadgeStyle}" Margin="0,0,6,6">
+                                                <TextBlock Text="Premium streaming" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            </Border>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Style="{StaticResource SoftCardStyle}" Padding="18" Margin="0,16,0,0">
+                                    <StackPanel>
+                                        <!-- Step 1 -->
+                                        <Grid Margin="0,0,0,14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
+                                                <TextBlock Text="1" Style="{StaticResource StepNumberStyle}"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                                <TextBlock Text="Create a free app in the Spotify Developer Dashboard." Style="{StaticResource BodyTextStyle}"/>
+                                                <TextBlock Text="Any name works. You only need its Client ID." Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"/>
+                                                <Button Content="Open developer dashboard" Style="{StaticResource SecondaryButtonStyle}" Height="34"
+                                                        Padding="14,0" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding OpenDashboardCommand}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Step 2 -->
+                                        <Grid Margin="0,0,0,14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
+                                                <TextBlock Text="2" Style="{StaticResource StepNumberStyle}"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                                <TextBlock Text="Add this exact Redirect URI in the app's settings." Style="{StaticResource BodyTextStyle}"/>
+                                                <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                                        BorderThickness="1" CornerRadius="10" Padding="12,6" Margin="0,8,0,0">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding RedirectUri}" FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                                                                   FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                                                        <Button Grid.Column="1" Content="{Binding CopyRedirectLabel}" Style="{StaticResource SecondaryButtonStyle}"
+                                                                Height="30" MinWidth="64" Padding="12,0" FontSize="12" Command="{Binding CopyRedirectCommand}"/>
+                                                    </Grid>
+                                                </Border>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Step 3 -->
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
+                                                <TextBlock Text="3" Style="{StaticResource StepNumberStyle}"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                                <TextBlock Text="Paste the app's Client ID, press Connect and approve in your browser." Style="{StaticResource BodyTextStyle}"/>
+                                                <Grid Margin="0,8,0,0" MaxWidth="440" HorizontalAlignment="Left">
+                                                    <TextBox Text="{Binding ClientIdInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             Style="{StaticResource InputTextBoxStyle}" MaxLength="64" Width="420"
+                                                             IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}">
+                                                        <TextBox.InputBindings>
+                                                            <KeyBinding Key="Enter" Command="{Binding ConnectCommand}"/>
+                                                        </TextBox.InputBindings>
+                                                    </TextBox>
+                                                    <TextBlock Text="Paste your Client ID here" IsHitTestVisible="False"
+                                                               Foreground="{DynamicResource TextTertiaryBrush}" FontSize="14"
+                                                               Margin="15,0,0,0" VerticalAlignment="Center"
+                                                               Visibility="{Binding ClientIdInput, Converter={StaticResource InvNullToVis}}"/>
+                                                </Grid>
+                                                <TextBlock Text="The Client ID stays on this PC. Goatify never asks for your Spotify password." Style="{StaticResource CaptionTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                    <Button Content="{Binding ConnectButtonText}" Style="{StaticResource PrimaryButtonStyle}"
+                                            MinWidth="164" Command="{Binding ConnectCommand}" IsEnabled="{Binding CanConnect}"/>
+                                    <TextBlock Text="Playback inside Goatify needs Spotify Premium. Free accounts can sign in to browse and search."
+                                               Style="{StaticResource CaptionTextStyle}" Margin="14,0,0,0" VerticalAlignment="Center"
+                                               MaxWidth="480" TextWrapping="Wrap" LineHeight="16"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Connected -->
+                            <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Width="58" Height="58" CornerRadius="29" Background="{DynamicResource AccentGradientBrush}">
+                                        <TextBlock Text="{Binding ProfileInitial}" FontSize="22" FontWeight="Bold"
+                                                   Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding ProfileName}" Style="{StaticResource H2TextStyle}" FontSize="18" VerticalAlignment="Center"/>
+                                            <Border Style="{StaticResource PillBadgeStyle}" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding PlanBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding AccountSourceText}" Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding CountryText}" Style="{StaticResource CaptionTextStyle}"
+                                                   Visibility="{Binding HasCountry, Converter={StaticResource BoolToVis}}"/>
+                                    </StackPanel>
+
+                                    <Button Grid.Column="2" Content="Disconnect" Style="{StaticResource DangerButtonStyle}"
+                                            Command="{Binding DisconnectCommand}" IsEnabled="{Binding CanDisconnect}" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <Border Style="{StaticResource SoftCardStyle}" Padding="14,12" Margin="0,18,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,2,12,0"/>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="Streaming inside Goatify" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                            <TextBlock Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                                       Text="Goatify streams music through its built-in engine. You can keep the Spotify desktop app closed — Goatify does not need it."/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border Background="{DynamicResource SurfaceElevatedBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                        BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,12,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,14,0">
+                                            <TextBlock Text="CONNECTED APP" Style="{StaticResource OverlineTextStyle}"/>
+                                            <TextBlock Text="{Binding ClientIdDisplay}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       FontSize="13" FontFamily="Cascadia Mono, Consolas, Segoe UI" Margin="0,4,0,0"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                                            <TextBlock Text="REDIRECT URI" Style="{StaticResource OverlineTextStyle}"/>
+                                            <Grid Margin="0,5,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding RedirectUri}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           FontSize="12.5" FontFamily="Cascadia Mono, Consolas, Segoe UI" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                                <Button Grid.Column="1" Content="{Binding CopyRedirectLabel}" Style="{StaticResource SecondaryButtonStyle}"
+                                                        Height="28" MinWidth="58" Padding="10,0" FontSize="11.5" Command="{Binding CopyRedirectCommand}"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border Background="{DynamicResource SurfaceElevatedBrush}" CornerRadius="12" Padding="12,10" Margin="0,12,0,0"
+                                        Visibility="{Binding ShowFreeTierNote, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Spotify Premium is required to stream inside Goatify. Free accounts can sign in to browse and search."
+                                               Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap"/>
+                                </Border>
+
+                                <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="12" Padding="12,10" Margin="0,12,0,0"
+                                        Visibility="{Binding IsDemoMode, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Demo preview: sample music plays inside the app. Account actions are disabled. Run Goatify without --demo to log in with a real Spotify account."
+                                               Style="{StaticResource BodySecondaryTextStyle}" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"/>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Status banner -->
+                            <Border CornerRadius="12" Padding="12,10" Margin="0,14,0,0"
+                                    Visibility="{Binding HasStatus, Converter={StaticResource BoolToVis}}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusIsError}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                                               VerticalAlignment="Top" Margin="0,1,9,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding StatusIsError}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" TextWrapping="Wrap"
+                                               FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" LineHeight="19"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ============================== Appearance ============================== -->
+                <StackPanel Margin="0,0,0,26">
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource AccentSoftBrush}">
+                            <TextBlock Text="&#xE790;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="APPEARANCE" Style="{StaticResource OverlineTextStyle}"/>
+                            <TextBlock Text="Make it yours" Style="{StaticResource H2TextStyle}" FontSize="18" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="22">
+                        <StackPanel>
+                            <!-- Style packs -->
+                            <TextBlock Text="Style packs" Style="{StaticResource H3TextStyle}" FontSize="15"/>
+                            <TextBlock Text="Start from a design language — KDE, GNOME, a tiling compositor, liquid glass or a CRT terminal."
+                                       Style="{StaticResource BodySecondaryTextStyle}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+
+                            <ItemsControl ItemsSource="{Binding StylePacks}" Margin="0,14,0,2">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource PackCardButtonStyle}"
+                                                Command="{Binding DataContext.SelectStylePackCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding Id}">
+                                            <StackPanel>
+                                                <Grid Height="70">
+                                                    <Border CornerRadius="10" Background="{Binding PreviewBrush}"/>
+                                                    <Border Background="#26000000" CornerRadius="10"/>
+                                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <Border Width="74" Height="9" CornerRadius="4.5" Background="{Binding AccentBrush}"/>
+                                                        <Border Width="48" Height="5" CornerRadius="2.5" Background="{Binding SecondaryBrush}"
+                                                                Opacity="0.9" HorizontalAlignment="Center" Margin="0,7,0,0"/>
+                                                        <Border Width="56" Height="16" CornerRadius="5" Background="#30FFFFFF" Margin="0,8,0,0"/>
+                                                    </StackPanel>
+                                                    <Border Width="18" Height="18" CornerRadius="9" Background="{DynamicResource AccentBrush}"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
+                                                            Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="9"
+                                                                   Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </Grid>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource H3TextStyle}" FontSize="13.5" Margin="1,9,1,1"/>
+                                                <TextBlock Text="{Binding Tagline}" Foreground="{DynamicResource AccentBrush}" FontSize="10.5"
+                                                           FontWeight="SemiBold" Margin="1,0,1,3" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Description}" Style="{StaticResource CaptionTextStyle}"
+                                                           TextWrapping="Wrap" LineHeight="15" Height="45" Margin="1,0,1,0"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="11" Padding="12,9" Margin="0,6,0,18">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="13"
+                                               Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,1,9,0"/>
+                                    <TextBlock Style="{StaticResource BodySecondaryTextStyle}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Text="Every pack is only a starting point. Mix it with the palette, material sliders and layout choices below — glass from one world, colors and shapes from another." TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Palette -->
+                            <TextBlock Text="Color &amp; accents" Style="{StaticResource H3TextStyle}" FontSize="15"/>
+                            <TextBlock Text="Choose a preset or enter your own hex colors for the primary and secondary accents."
+                                       Style="{StaticResource BodySecondaryTextStyle}" Margin="0,3,0,12" TextWrapping="Wrap"/>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="PRIMARY ACCENT" Style="{StaticResource OverlineTextStyle}" Margin="0,0,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding AccentPresets}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource SwatchButtonStyle}" Background="{Binding Brush}" ToolTip="{Binding Name}"
+                                                        Command="{Binding DataContext.PresetAccentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding Hex}">
+                                                    <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                                               Foreground="{Binding CheckBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}"/>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Grid Margin="0,4,0,0" MaxWidth="190" HorizontalAlignment="Left">
+                                        <TextBox Style="{StaticResource InputTextBoxStyle}" Text="{Binding CustomAccentHex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 FontFamily="Cascadia Mono, Consolas, Segoe UI" MaxLength="7">
+                                            <TextBox.InputBindings>
+                                                <KeyBinding Key="Enter" Command="{Binding ApplyCustomAccentCommand}"/>
+                                            </TextBox.InputBindings>
+                                        </TextBox>
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                    <TextBlock Text="SECONDARY ACCENT" Style="{StaticResource OverlineTextStyle}" Margin="0,0,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding SecondaryAccentPresets}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource SwatchButtonStyle}" Background="{Binding Brush}" ToolTip="{Binding Name}"
+                                                        Command="{Binding DataContext.PresetSecondaryAccentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding Hex}">
+                                                    <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                                               Foreground="{Binding CheckBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}"/>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Grid Margin="0,4,0,0" MaxWidth="190" HorizontalAlignment="Left">
+                                        <TextBox Style="{StaticResource InputTextBoxStyle}" Text="{Binding CustomSecondaryHex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 FontFamily="Cascadia Mono, Consolas, Segoe UI" MaxLength="7">
+                                            <TextBox.InputBindings>
+                                                <KeyBinding Key="Enter" Command="{Binding ApplyCustomAccentCommand}"/>
+                                            </TextBox.InputBindings>
+                                        </TextBox>
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Content="Apply colors" Style="{StaticResource PrimaryButtonStyle}"
+                                        Command="{Binding ApplyCustomAccentCommand}"/>
+                                <Button Grid.Column="1" Content="Use pack palette" Style="{StaticResource GhostButtonStyle}"
+                                        Height="40" Command="{Binding UseThemeAccentCommand}" Margin="6,0,0,0"/>
+                                <TextBlock Grid.Column="2" Text="{Binding AccentModeText}" Style="{StaticResource CaptionTextStyle}"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                            <TextBlock Text="{Binding AccentError}" Foreground="{DynamicResource DangerBrush}" FontSize="12"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding AccentError, Converter={StaticResource NullToVis}}"/>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,18,0,16"/>
+
+                            <!-- Material sliders -->
+                            <TextBlock Text="Glass &amp; material" Style="{StaticResource H3TextStyle}" FontSize="15"/>
+                            <TextBlock Text="Tune how thick the glass is, how deep the frost feels and how round the corners are."
+                                       Style="{StaticResource BodySecondaryTextStyle}" Margin="0,3,0,14" TextWrapping="Wrap"/>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="52"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                    <TextBlock Text="Glass opacity" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="How much of the stage shows through panes." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Slider Grid.Column="1" Style="{StaticResource GoatifySliderStyle}" VerticalAlignment="Center"
+                                        Minimum="35" Maximum="92" TickFrequency="1" IsSnapToTickEnabled="True"
+                                        Value="{Binding GlassOpacityPercent, Mode=TwoWay}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding GlassOpacityText}" Style="{StaticResource BodyTextStyle}"
+                                           FontFamily="Bahnschrift, Segoe UI" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="52"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                    <TextBlock Text="Frost strength" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Depth of the frosted sheen. 0 is flat, 48 is deepest." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Slider Grid.Column="1" Style="{StaticResource GoatifySliderStyle}" VerticalAlignment="Center"
+                                        Minimum="0" Maximum="48" TickFrequency="1" IsSnapToTickEnabled="True"
+                                        Value="{Binding GlassBlur, Mode=TwoWay}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding GlassBlurText}" Style="{StaticResource BodyTextStyle}"
+                                           FontFamily="Bahnschrift, Segoe UI" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="52"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                    <TextBlock Text="Corner scale" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Smaller is crisper, larger is softer and rounder." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Slider Grid.Column="1" Style="{StaticResource GoatifySliderStyle}" VerticalAlignment="Center"
+                                        Minimum="0.5" Maximum="1.5" TickFrequency="0.05" IsSnapToTickEnabled="True" SmallChange="0.05" LargeChange="0.1"
+                                        Value="{Binding CornerScale, Mode=TwoWay}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding CornerScaleText}" Style="{StaticResource BodyTextStyle}"
+                                           FontFamily="Bahnschrift, Segoe UI" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,0,0,14"/>
+
+                            <!-- Effects toggles -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Match colors to album art" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Tint the glow and gradients from the current cover." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding MatchAlbumColors, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Film grain" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="A fine paper-like grain over the glass stage." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding ShowGrain, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Equalizer bars" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Animated playing bars next to the current track." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding ShowEqualizer, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Vinyl sleeve" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Peek a spinning record from behind the current cover." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding VinylSleeve, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Reduce motion" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Shortens animations and stops ambient drift." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding ReducedMotion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Reduce visual effects" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Simpler glows and shadows to use less GPU and battery." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding ReduceEffects, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,0,0,14"/>
+
+                            <!-- Layout choices -->
+                            <TextBlock Text="Layout &amp; type" Style="{StaticResource H3TextStyle}" FontSize="15"/>
+                            <TextBlock Text="Change density, pane shapes, sidebar, player bar and typography separately from the pack."
+                                       Style="{StaticResource BodySecondaryTextStyle}" Margin="0,3,0,12" TextWrapping="Wrap"/>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Density" Style="{StaticResource H3TextStyle}" FontSize="13.5"/>
+                                    <TextBlock Text="Spacing of lists and cards." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding DensityOptions}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Label}" Style="{StaticResource ChoiceChipStyle}"
+                                                    Command="{Binding DataContext.SelectChoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Background" Style="{StaticResource H3TextStyle}" FontSize="13.5"/>
+                                    <TextBlock Text="How the stage behind glass is painted." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding BackgroundOptions}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Label}" Style="{StaticResource ChoiceChipStyle}"
+                                                    Command="{Binding DataContext.SelectChoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Sidebar" Style="{StaticResource H3TextStyle}" FontSize="13.5"/>
+                                    <TextBlock Text="Full labels or a slim icon strip." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding SidebarOptions}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Label}" Style="{StaticResource ChoiceChipStyle}"
+                                                    Command="{Binding DataContext.SelectChoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Player bar" Style="{StaticResource H3TextStyle}" FontSize="13.5"/>
+                                    <TextBlock Text="One floating capsule, three islands or docked." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding PlayerLayoutOptions}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Label}" Style="{StaticResource ChoiceChipStyle}"
+                                                    Command="{Binding DataContext.SelectChoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Typeface" Style="{StaticResource H3TextStyle}" FontSize="13.5"/>
+                                    <TextBlock Text="Used for labels and numerals." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding FontOptions}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Label}" Style="{StaticResource ChoiceChipStyle}"
+                                                    Command="{Binding DataContext.SelectChoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ============================== Desktop widgets ============================== -->
+                <StackPanel Margin="0,0,0,26">
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource AccentSoftBrush}">
+                            <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="DESKTOP WIDGETS" Style="{StaticResource OverlineTextStyle}"/>
+                            <TextBlock Text="The control wheel &amp; friends" Style="{StaticResource H2TextStyle}" FontSize="18" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="22">
+                        <StackPanel>
+                            <!-- Control wheel -->
+                            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="14" Padding="14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="42" Height="42" CornerRadius="21" Background="{DynamicResource SurfaceElevatedBrush}">
+                                        <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="18"
+                                                   Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="12,0,18,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Control wheel" Style="{StaticResource H3TextStyle}" FontSize="15" VerticalAlignment="Center"/>
+                                            <Border Style="{StaticResource PillBadgeStyle}" Background="{DynamicResource SurfaceElevatedBrush}" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="NEW" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="A glass knob on your desktop that opens into a radial remote: play, skip, seek, volume, like, shuffle and repeat."
+                                                   Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                              Style="{StaticResource SwitchCheckBoxStyle}"
+                                              IsChecked="{Binding ShowControlWheel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                </Grid>
+                            </Border>
+
+                            <Grid Margin="0,16,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Wheel style" Style="{StaticResource H3TextStyle}" FontSize="13.5"/>
+                                    <TextBlock Text="Switch shape without relearning controls." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding WheelStyleOptions}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Label}" Style="{StaticResource ChoiceChipStyle}"
+                                                    Command="{Binding DataContext.SelectChoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Open wheel on hover" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Off: click the glass knob to open it. On: it opens when the pointer rests on it." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding WheelHoverExpand, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Large targets" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Bigger buttons around the wheel for touch screens and fast clicking." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding WheelLargeTargets, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,0,0,16"/>
+
+                            <TextBlock Text="More desktop widgets" Style="{StaticResource H3TextStyle}" FontSize="15"/>
+                            <TextBlock Text="Add any of these next to the wheel. They share the same accent and glass style."
+                                       Style="{StaticResource BodySecondaryTextStyle}" Margin="0,3,0,14" TextWrapping="Wrap"/>
+
+                            <!-- Mini pill -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SurfaceElevatedBrush}" VerticalAlignment="Top">
+                                    <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                               Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0,20,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Mini pill" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="A tiny floating island with artwork and playback controls." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding ShowMiniPill, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <!-- Compact bar -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SurfaceElevatedBrush}" VerticalAlignment="Top">
+                                    <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                               Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0,20,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Compact bar" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Artwork, track details, a seek bar and quick transport controls." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding ShowCompactBar, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <!-- Album card -->
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SurfaceElevatedBrush}" VerticalAlignment="Top">
+                                    <TextBlock Text="&#xE8F1;" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                               Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0,20,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Album card" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="A large now-playing card with cover art, shuffle, repeat and Like." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding ShowAlbumCard, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,0,0,16"/>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Lock widgets in place" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Stops accidental dragging and hiding. Unlock from here or the tray." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding WidgetsLocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Keep widgets above other windows" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Widgets stay visible on top of your open apps and games." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding WidgetsTopmost, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Show progress bar on widgets" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Adds a seek bar and track position to the compact bar and album card." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding ShowWidgetProgress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="12" Padding="12,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                               Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,2,10,0"/>
+                                    <TextBlock Grid.Column="1" Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap"
+                                               Text="Click the glass knob on your desktop to open the wheel. Drag the outer rings to seek and change volume. Right-click for options, scroll over it for quick volume. Drag widgets anywhere; lock them to prevent accidental moves."/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ============================== Playback engine ============================== -->
+                <StackPanel Margin="0,0,0,26">
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource AccentSoftBrush}">
+                            <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="PLAYBACK ENGINE" Style="{StaticResource OverlineTextStyle}"/>
+                            <TextBlock Text="Own the music" Style="{StaticResource H2TextStyle}" FontSize="18" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="22">
+                        <StackPanel>
+                            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="12" Padding="12,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                               Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,2,10,0"/>
+                                    <TextBlock Grid.Column="1" Style="{StaticResource BodySecondaryTextStyle}" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"
+                                               Text="Embedded engine powered by librespot. No Spotify desktop app needed. Premium account required for streaming."/>
+                                </Grid>
+                            </Border>
+
+                            <Grid Margin="0,18,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="190"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Audio quality" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Higher quality uses more bandwidth." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding QualityOptions}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Label}" Style="{StaticResource ChoiceChipStyle}"
+                                                    Command="{Binding DataContext.SelectChoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Loudness normalisation" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Keeps quiet and loud tracks at a similar volume." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding AudioNormalization, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Keep the engine ready in the tray" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Leaves the audio engine running when the window is closed so playback restarts instantly." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding KeepEngineRunning, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,0,0,16"/>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="190"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Device name" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Name shown in Spotify Connect." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBox Style="{StaticResource InputTextBoxStyle}" Width="260" HorizontalAlignment="Left" MaxLength="32"
+                                             Text="{Binding EngineDeviceName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                                    <TextBlock Text="Other devices see this name when Goatify is playing. Changes apply the next time the engine starts."
+                                               Style="{StaticResource CaptionTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ============================== Startup and shortcuts ============================== -->
+                <StackPanel Margin="0,0,0,26">
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource AccentSoftBrush}">
+                            <TextBlock Text="&#xE945;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="STARTUP &amp; SHORTCUTS" Style="{StaticResource OverlineTextStyle}"/>
+                            <TextBlock Text="Always within reach" Style="{StaticResource H2TextStyle}" FontSize="18" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="22">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Launch Goatify when I sign in" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Starts with Windows so your widgets are ready." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding LaunchAtStartup, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Start minimized to tray" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Skips the main window on launch and shows only widgets and the tray icon." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding StartMinimized, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Close button keeps Goatify running in the tray" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Widgets, hotkeys and music keep working after you close the window." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding CloseToTray, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                                    <TextBlock Text="Enable global hotkeys" Style="{StaticResource H3TextStyle}" FontSize="14"/>
+                                    <TextBlock Text="Control music from any app with Ctrl + Alt shortcuts." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchCheckBoxStyle}"
+                                          IsChecked="{Binding UseGlobalHotkeys, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,0,0,16"/>
+
+                            <Border Padding="16,14">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource SoftCardStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding UseGlobalHotkeys}" Value="False">
+                                                <Setter Property="Opacity" Value="0.55"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <TextBlock Text="GLOBAL HOTKEYS" Style="{StaticResource OverlineTextStyle}" Margin="0,0,0,12"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="210"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+
+                                        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Margin="0,0,0,9">
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Ctrl" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Alt" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Space" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="0" Grid.Column="1" Text="Play or pause" Style="{StaticResource BodyTextStyle}" FontSize="13" VerticalAlignment="Center" Margin="0,0,0,9"/>
+
+                                        <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Margin="0,0,0,9">
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Ctrl" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Alt" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="←" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Text="Previous track" Style="{StaticResource BodyTextStyle}" FontSize="13" VerticalAlignment="Center" Margin="0,0,0,9"/>
+
+                                        <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal" Margin="0,0,0,9">
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Ctrl" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Alt" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="→" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="2" Grid.Column="1" Text="Next track" Style="{StaticResource BodyTextStyle}" FontSize="13" VerticalAlignment="Center" Margin="0,0,0,9"/>
+
+                                        <StackPanel Grid.Row="3" Grid.Column="0" Orientation="Horizontal" Margin="0,0,0,9">
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Ctrl" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Alt" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="↑" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="3" Grid.Column="1" Text="Volume up" Style="{StaticResource BodyTextStyle}" FontSize="13" VerticalAlignment="Center" Margin="0,0,0,9"/>
+
+                                        <StackPanel Grid.Row="4" Grid.Column="0" Orientation="Horizontal" Margin="0,0,0,9">
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Ctrl" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Alt" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="↓" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="4" Grid.Column="1" Text="Volume down" Style="{StaticResource BodyTextStyle}" FontSize="13" VerticalAlignment="Center" Margin="0,0,0,9"/>
+
+                                        <StackPanel Grid.Row="5" Grid.Column="0" Orientation="Horizontal">
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Ctrl" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="Alt" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                            <TextBlock Style="{StaticResource KeyPlusStyle}"/>
+                                            <Border Style="{StaticResource KeyCapStyle}"><TextBlock Text="W" Style="{StaticResource KeyCapTextStyle}"/></Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="5" Grid.Column="1" Text="Show or hide desktop widgets" Style="{StaticResource BodyTextStyle}" FontSize="13" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <TextBlock Text="Hotkeys work while Goatify is hidden in the tray. Volume keys need a signed-in Spotify account."
+                                               Style="{StaticResource CaptionTextStyle}" Margin="0,12,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ============================== About ============================== -->
+                <StackPanel Margin="0,0,0,4">
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource AccentSoftBrush}">
+                            <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="ABOUT" Style="{StaticResource OverlineTextStyle}"/>
+                            <TextBlock Text="About Goatify" Style="{StaticResource H2TextStyle}" FontSize="18" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="22">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="56" Height="56" CornerRadius="16" Background="{DynamicResource SurfaceElevatedBrush}" Padding="4">
+                                    <Image Source="pack://application:,,,/Assets/goatify.png" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding AboutVersionText}" Style="{StaticResource H2TextStyle}" FontSize="19"/>
+                                    <TextBlock Text="A glass, Linux-inspired Spotify client with its own embedded audio engine. Native C# and WPF, no browser engine."
+                                               Style="{StaticResource BodySecondaryTextStyle}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Border Grid.Column="2" Style="{StaticResource PillBadgeStyle}" VerticalAlignment="Center"
+                                        Visibility="{Binding MemoryUsageText, Converter={StaticResource NullToVis}}">
+                                    <TextBlock Text="{Binding MemoryUsageText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                </Border>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,18,0,14"/>
+
+                            <WrapPanel>
+                                <Button Content="Open data folder" Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding OpenDataFolderCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Open logs folder" Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding OpenLogsFolderCommand}" Margin="0,0,8,8"/>
+                                <TextBlock Text="Settings and tokens stay on this PC." Style="{StaticResource CaptionTextStyle}"
+                                           VerticalAlignment="Center" Margin="6,0,0,8" TextWrapping="Wrap"/>
+                            </WrapPanel>
+
+                            <TextBlock Text="Audio engine: librespot (MIT). Spotify is a trademark of Spotify AB. Goatify is an independent client and is not affiliated with Spotify. Streaming requires Spotify Premium."
+                                       Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="17"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

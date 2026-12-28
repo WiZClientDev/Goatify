@@ -1,0 +1,84 @@
+<UserControl x:Class="Goatify.Views.Widgets.PillWidgetView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource TextFont}"
+             ToolTipService.InitialShowDelay="900"
+             ToolTip="Drag to move · Right-click for options">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Goatify;component/Views/Widgets/WidgetStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid Margin="16">
+        <Border x:Name="Frame" Height="56" CornerRadius="28"
+                Background="{DynamicResource GlassStrongBrush}"
+                BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
+            <Grid>
+            <!-- Ambient tint + inner highlight -->
+            <Border CornerRadius="27" Background="{DynamicResource AmbientGradientSoftBrush}" IsHitTestVisible="False"/>
+            <Border CornerRadius="27" BorderBrush="#22FFFFFF" BorderThickness="1" IsHitTestVisible="False"/>
+
+            <Grid Margin="9,0,10,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Album art -->
+                <Grid Grid.Column="0" Width="38" Height="38" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <Border CornerRadius="10" Background="{DynamicResource AmbientGradientBrush}">
+                        <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="13"
+                                   Foreground="#B3FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <Border CornerRadius="10">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Visible"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding AlbumArt}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Border.Background>
+                            <ImageBrush ImageSource="{Binding AlbumArt}" Stretch="UniformToFill"/>
+                        </Border.Background>
+                    </Border>
+                    <Border CornerRadius="10" BorderBrush="#22FFFFFF" BorderThickness="1"/>
+                </Grid>
+
+                <!-- Track info / idle info -->
+                <Grid Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
+                    <StackPanel Visibility="{Binding HasTrack, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Artist}" FontSize="11" Margin="0,1,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding HasTrack, Converter={StaticResource InvBoolToVis}}">
+                        <TextBlock Text="Nothing playing" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="Log in to Goatify and press play" FontSize="11" Margin="0,1,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Transport -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource WidgetIconButtonSmallStyle}" Content="&#xE892;"
+                            ToolTip="Previous" IsEnabled="{Binding HasTrack}" Click="Previous_Click" Margin="0,0,1,0"/>
+                    <Button Style="{StaticResource WidgetPlayButtonStyle}" Width="34" Height="34" FontSize="13"
+                            Content="{Binding IsPlaying, Converter={StaticResource PlayPauseGlyph}}"
+                            ToolTip="Play or pause" IsEnabled="{Binding HasTrack}" Click="PlayPause_Click"/>
+                    <Button Style="{StaticResource WidgetIconButtonSmallStyle}" Content="&#xE893;"
+                            ToolTip="Next" IsEnabled="{Binding HasTrack}" Click="Next_Click" Margin="1,0,0,0"/>
+                </StackPanel>
+            </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

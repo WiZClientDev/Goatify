@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Goatify</AssemblyName>
+    <RootNamespace>Goatify</RootNamespace>
+    <ApplicationIcon>Assets\goatify.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>2.0.0</Version>
+    <FileVersion>2.0.0.0</FileVersion>
+    <Product>Goatify</Product>
+    <Company>WiZClientDev</Company>
+    <Description>Goatify — a glass, Linux-inspired Spotify client with its own embedded audio engine.</Description>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>embedded</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);NU1701;CS0618</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms is used only for the tray icon. Keep its implicit usings out of WPF code. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\goatify.ico" />
+    <Resource Include="Assets\goatify.png" />
+    <Resource Include="Assets\Demo\*.jpg" />
+    <Content Include="Engine\librespot.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" TargetPath="Engine\librespot.exe" />
+  </ItemGroup>
+
+  <!--
+    Optional local override: the .NET SDK on the original build machine shipped a
+    win-x64 apphost pack without apphost.exe. When build/host/win-x64 contains the
+    host binaries from the official Microsoft.NETCore.App.Host.win-x64 package,
+    use them; otherwise the SDK's own apphost pack is used.
+  -->
+  <Target Name="_UseLocalAppHost" AfterTargets="_GetAppHostPaths;ProcessFrameworkReferences" BeforeTargets="_CreateAppHost;_CreateSingleFileHost"
+          Condition="Exists('$(MSBuildProjectDirectory)\..\..\build\host\win-x64\apphost.exe') And Exists('$(MSBuildProjectDirectory)\..\..\build\host\win-x64\singlefilehost.exe')">
+    <PropertyGroup>
+      <AppHostSourcePath>$(MSBuildProjectDirectory)\..\..\build\host\win-x64\apphost.exe</AppHostSourcePath>
+      <SingleFileHostSourcePath>$(MSBuildProjectDirectory)\..\..\build\host\win-x64\singlefilehost.exe</SingleFileHostSourcePath>
+    </PropertyGroup>
+  </Target>
+
+</Project>

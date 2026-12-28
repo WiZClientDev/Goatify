@@ -1,0 +1,18 @@
+# Build output
+bin/
+obj/
+dist/
+.build.lock
+*.user
+*.suo
+.vs/
+
+# Local downloads and machine-specific SDK helper binaries
+build/
+
+# Agent/tool state
+.freebuff/
+
+# Logs and archives
+*.log
+*.zip

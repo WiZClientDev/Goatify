@@ -1,0 +1,435 @@
+<UserControl x:Class="Goatify.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:Goatify.Views.Shell">
+    <UserControl.Resources>
+        <Style x:Key="HeroLikeButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="ToolTip" Value="Save to Liked Songs"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HeroIsSaved}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource SecondaryAccentBrush}"/>
+                    <Setter Property="ToolTip" Value="Remove from Liked Songs"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="RecentCardButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" CornerRadius="18">
+                            <ContentPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HoverOverlayStyle" TargetType="Border">
+            <Setter Property="Opacity" Value="0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" Value="True">
+                    <Setter Property="Opacity" Value="1"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="FeatureIconStyle" TargetType="Border">
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="CornerRadius" Value="11"/>
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="28,4,24,32">
+
+            <!-- ========================================================= -->
+            <!-- Connected: greeting, hero, sections                        -->
+            <!-- ========================================================= -->
+            <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}">
+
+                <TextBlock Text="{Binding GreetingLine}" Style="{StaticResource DisplayTextStyle}" FontSize="32" LineHeight="38"/>
+                <TextBlock Text="{Binding GreetingSubtitle}" Style="{StaticResource BodySecondaryTextStyle}" Margin="1,3,0,16"/>
+
+                <!-- Partial failure banner -->
+                <Border Background="{DynamicResource DangerSoftBrush}" BorderBrush="{DynamicResource DangerBrush}"
+                        BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14"
+                        Visibility="{Binding HasHomeError, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE783;" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                       Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                            <TextBlock Text="{Binding HomeError}" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"
+                                       TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource SecondaryButtonStyle}" Content="Retry"
+                                Command="{Binding RefreshCommand}" Height="32" Padding="14,0" Margin="14,0,0,0"/>
+                    </Grid>
+                </Border>
+
+                <!-- Loading -->
+                <Border Style="{StaticResource CardBorderStyle}" Height="208"
+                        Visibility="{Binding IsHomeLoading, Converter={StaticResource BoolToVis}}">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Border Width="48" Height="48" CornerRadius="24" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
+                            <TextBlock Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="20"
+                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Loading your music…" Style="{StaticResource BodySecondaryTextStyle}"
+                                   HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Visibility="{Binding IsHomeLoading, Converter={StaticResource InvBoolToVis}}">
+
+                    <!-- Hero: now playing or pick up where you left off -->
+                    <Border Style="{StaticResource HeroGlassStyle}"
+                            Visibility="{Binding HeroHasTrack, Converter={StaticResource BoolToVis}}">
+                        <Grid>
+                            <Border Background="{DynamicResource AmbientGradientSoftBrush}" Opacity="0.95"/>
+                            <Canvas ClipToBounds="True" IsHitTestVisible="False">
+                                <Ellipse Width="520" Height="520" Fill="{DynamicResource AmbientGlowBrush}"
+                                         Canvas.Right="-120" Canvas.Top="-80" Opacity="0.65"/>
+                            </Canvas>
+                            <Border>
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#B8000000" Offset="0"/>
+                                        <GradientStop Color="#59000000" Offset="0.55"/>
+                                        <GradientStop Color="#00000000" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+
+                            <Grid Margin="24,22,26,22">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Width="152" Height="152" CornerRadius="21" Background="#26000000">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="26" ShadowDepth="8" Opacity="0.42" Color="Black"/>
+                                    </Border.Effect>
+                                    <shell:RoundedArt Width="152" Height="152" Radius="21" DecodeWidth="420" GlyphSize="48"
+                                                      Source="{Binding HeroImage}" Url="{Binding HeroImageUrl}"/>
+                                </Border>
+
+                                <StackPanel Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                        <TextBlock Text="{Binding HeroOverline}" Style="{StaticResource OverlineTextStyle}"
+                                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                        <Border Style="{StaticResource PillBadgeStyle}" Padding="8,2" Margin="10,0,0,0"
+                                                Background="#33000000"
+                                                Visibility="{Binding HeroIsNowPlaying, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="{Binding HeroSourceBadge}" FontSize="10" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <TextBlock Text="{Binding HeroTitle}" FontFamily="{StaticResource DisplayFont}" FontSize="28"
+                                               FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,8,0,0"/>
+                                    <TextBlock Text="{Binding HeroArtist}" FontSize="15" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                                    <TextBlock Text="{Binding HeroAlbum}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+
+                                    <Grid Margin="0,14,0,0" Visibility="{Binding HeroShowProgress, Converter={StaticResource BoolToVis}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding HeroPositionText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                                        <ProgressBar Grid.Column="1" Style="{StaticResource GoatifyProgressBarStyle}" Minimum="0" Maximum="1"
+                                                     Value="{Binding HeroProgress, Mode=OneWay}" Margin="10,0" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding HeroDurationText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                                    </Grid>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                        <Button Style="{StaticResource PlayButtonStyle}" Width="44" Height="44" FontSize="16"
+                                                Content="{Binding HeroIsPlaying, Converter={StaticResource PlayPauseGlyph}}"
+                                                Command="{Binding HeroPrimaryCommand}" ToolTip="Play / Pause"
+                                                AutomationProperties.Name="Play or pause"/>
+                                        <Button Style="{StaticResource HeroLikeButtonStyle}" Margin="10,0,0,0"
+                                                Command="{Binding LikeCommand}"
+                                                Content="{Binding HeroIsSaved, Converter={StaticResource LikeGlyph}}"
+                                                AutomationProperties.Name="Save or remove from Liked Songs"
+                                                Visibility="{Binding HeroCanLike, Converter={StaticResource BoolToVis}}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Empty account hero -->
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="28"
+                            Visibility="{Binding ShowEmptyHomeHero, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="A clean slate." Style="{StaticResource H1TextStyle}"/>
+                            <TextBlock Text="Log in with Spotify, then find a track in Search. Goatify plays it right here, inside this app."
+                                       Style="{StaticResource BodySecondaryTextStyle}" FontSize="14" Margin="0,6,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                                <Button Style="{StaticResource PrimaryButtonStyle}" Content="Find music"
+                                        Command="{Binding NavigateCommand}" CommandParameter="Search"/>
+                                <Button Style="{StaticResource SecondaryButtonStyle}" Content="Refresh library"
+                                        Command="{Binding RefreshCommand}" Margin="10,0,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Recently played -->
+                    <Grid Margin="0,26,0,12" Visibility="{Binding RecentlyPlayed, Converter={StaticResource CountToVis}}">
+                        <TextBlock Text="Recently played" Style="{StaticResource H2TextStyle}"/>
+                        <TextBlock Text="Jump back in" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="-4,0,-4,0"
+                                  Visibility="{Binding RecentlyPlayed, Converter={StaticResource CountToVis}}">
+                        <ItemsControl ItemsSource="{Binding RecentlyPlayed}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource RecentCardButtonStyle}"
+                                            Command="{Binding DataContext.PlayRecentTrackCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                            CommandParameter="{Binding}" ToolTip="{Binding Title}">
+                                        <StackPanel Width="150" Margin="4,0,10,8">
+                                            <Grid Width="150" Height="150">
+                                                <shell:RoundedArt Width="150" Height="150" Radius="18" DecodeWidth="320"
+                                                                  Url="{Binding AlbumArtUrl}" GlyphSize="44"/>
+                                                <Border CornerRadius="18" Background="#5A000000" IsHitTestVisible="False"
+                                                        Style="{StaticResource HoverOverlayStyle}"/>
+                                                <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource AccentBrush}"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                                                        Style="{StaticResource HoverOverlayStyle}">
+                                                    <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                                                               Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               Margin="2,0,0,0"/>
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
+                                                       Margin="2,9,2,0"/>
+                                            <TextBlock Text="{Binding Artist}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" Margin="2,2,2,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <!-- Top picks -->
+                    <Grid Margin="0,18,0,8" Visibility="{Binding TopTracks, Converter={StaticResource CountToVis}}">
+                        <TextBlock Text="Top picks this month" Style="{StaticResource H2TextStyle}"/>
+                        <TextBlock Text="What you keep coming back to" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding TopTracks}" AlternationCount="1000"
+                                  Visibility="{Binding TopTracks, Converter={StaticResource CountToVis}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <shell:TrackRow Track="{Binding}"
+                                                Index="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType={x:Type ContentPresenter}}}"
+                                                ShowIndex="True"
+                                                PlayCommand="{Binding DataContext.PlayTopTrackCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Playlists -->
+                    <Grid Margin="0,22,0,12" Visibility="{Binding Playlists, Converter={StaticResource CountToVis}}">
+                        <TextBlock Text="Your playlists" Style="{StaticResource H2TextStyle}"/>
+                        <Button Style="{StaticResource ChipButtonStyle}" Content="Open library"
+                                Foreground="{DynamicResource AccentBrush}"
+                                Command="{Binding NavigateCommand}" CommandParameter="Library"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Playlists}" Visibility="{Binding Playlists, Converter={StaticResource CountToVis}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <shell:PlaylistCard Playlist="{Binding}"
+                                                    OpenCommand="{Binding DataContext.OpenPlaylistCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                                    PlayCommand="{Binding DataContext.PlayPlaylistCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- ========================================================= -->
+            <!-- Not connected: onboarding                                 -->
+            <!-- ========================================================= -->
+            <StackPanel Visibility="{Binding IsNotConnected, Converter={StaticResource BoolToVis}}">
+
+                <Border Style="{StaticResource HeroGlassStyle}">
+                    <Grid>
+                        <Border Background="{DynamicResource AmbientGradientSoftBrush}" Opacity="0.7"/>
+                        <Canvas ClipToBounds="True" IsHitTestVisible="False">
+                            <Ellipse Width="580" Height="580" Fill="{DynamicResource AmbientGlowBrush}"
+                                     Canvas.Right="-160" Canvas.Top="-260" Opacity="0.85"/>
+                        </Canvas>
+
+                        <Grid Margin="34,32,34,34">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <Border Style="{StaticResource PillBadgeStyle}" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,16">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                        <TextBlock Text="Own engine · no desktop app needed" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="Your music. Your glass. Your Goatify." FontFamily="{DynamicResource DisplayFont}"
+                                           FontSize="40" FontWeight="Bold" LineHeight="44" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="Goatify is its own Spotify client. Log in with Spotify and Goatify plays music inside this app with its own embedded engine — the Spotify desktop app is not needed."
+                                           Style="{StaticResource BodySecondaryTextStyle}" FontSize="14" LineHeight="22"
+                                           Margin="0,14,0,0" MaxWidth="520" HorizontalAlignment="Left"/>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
+                                    <Button Style="{StaticResource PrimaryButtonStyle}" Height="44" Padding="22,0"
+                                            Content="Log in with Spotify" Command="{Binding ConnectSpotifyCommand}"/>
+                                </StackPanel>
+                                <TextBlock Text="Needs Spotify Premium and a free developer Client ID. Setup takes about 2 minutes in Settings."
+                                           Style="{StaticResource CaptionTextStyle}" Margin="2,14,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+
+                            <!-- Live desktop session card -->
+                            <Border Grid.Column="1" Width="264" VerticalAlignment="Center" Margin="28,0,0,0"
+                                    Style="{StaticResource SoftCardStyle}" Background="{DynamicResource GlassBrush}" Padding="16"
+                                    Visibility="{Binding Player.HasTrack, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="PLAYING INSIDE GOATIFY" Style="{StaticResource OverlineTextStyle}"
+                                                   Foreground="{DynamicResource AccentBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                        <shell:RoundedArt Width="64" Height="64" Radius="14" DecodeWidth="160" GlyphSize="22"
+                                                          Source="{Binding Player.AlbumArt}" Url="{Binding Player.AlbumArtUrl}"/>
+                                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" Width="154">
+                                            <TextBlock Text="{Binding Player.Title}" FontSize="14" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Player.Artist}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                        <Button Style="{StaticResource IconButtonStyle}" Content="&#xE892;" Command="{Binding PreviousCommand}" ToolTip="Previous"/>
+                                        <Button Style="{StaticResource PlayButtonStyle}" Width="38" Height="38" FontSize="14" Margin="8,0"
+                                                Content="{Binding Player.IsPlaying, Converter={StaticResource PlayPauseGlyph}}"
+                                                Command="{Binding PlayPauseCommand}" ToolTip="Play / Pause"/>
+                                        <Button Style="{StaticResource IconButtonStyle}" Content="&#xE893;" Command="{Binding NextCommand}" ToolTip="Next"/>
+                                    </StackPanel>
+                                    <TextBlock Text="Streaming with Goatify's own engine. Spotify desktop is not running." Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap" Margin="0,12,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Idle desktop hint -->
+                            <Border Grid.Column="1" Width="264" VerticalAlignment="Center" Margin="28,0,0,0"
+                                    Style="{StaticResource SoftCardStyle}" Background="{DynamicResource GlassBrush}" Padding="18"
+                                    Visibility="{Binding Player.HasTrack, Converter={StaticResource InvBoolToVis}}">
+                                <StackPanel>
+                                    <Border Width="42" Height="42" CornerRadius="21" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Left">
+                                        <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                                                   Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Margin="2,0,0,0"/>
+                                    </Border>
+                                    <TextBlock Text="Ready when you are" FontSize="15" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,12,0,0"/>
+                                    <TextBlock Text="Add your Spotify Client ID in Settings and log in. Goatify's engine streams the music right here — no desktop app required."
+                                               Style="{StaticResource BodySecondaryTextStyle}" FontSize="12" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- Feature cards -->
+                <UniformGrid Columns="3" Margin="0,18,0,0">
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="18" Margin="0,0,6,0">
+                        <StackPanel>
+                            <Border Style="{StaticResource FeatureIconStyle}">
+                                <TextBlock Text="&#xE945;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                           Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="Own engine, low weight" Style="{StaticResource H3TextStyle}" Margin="0,12,0,0"/>
+                            <TextBlock Text="Native C# WPF shell with a Rust librespot engine. No Spotify desktop app, no browser engine." Style="{StaticResource BodySecondaryTextStyle}"
+                                       FontSize="12.5" Margin="0,5,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="18" Margin="6,0,6,0">
+                        <StackPanel>
+                            <Border Style="{StaticResource FeatureIconStyle}">
+                                <TextBlock Text="&#xE790;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                           Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="Glass, Linux, your mix" Style="{StaticResource H3TextStyle}" Margin="0,12,0,0"/>
+                            <TextBlock Text="Breeze Glass, Adwaita Frost, Hyprland Aurora, Liquid Quartz and Retro Terminal — mix them freely." Style="{StaticResource BodySecondaryTextStyle}"
+                                       FontSize="12.5" Margin="0,5,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="18" Margin="6,0,0,0">
+                        <StackPanel>
+                            <Border Style="{StaticResource FeatureIconStyle}">
+                                <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                           Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="Desktop wheel &amp; widgets" Style="{StaticResource H3TextStyle}" Margin="0,12,0,0"/>
+                            <TextBlock Text="A radial glass control wheel on your desktop for skipping, volume and seeking, plus widgets and hotkeys." Style="{StaticResource BodySecondaryTextStyle}"
+                                       FontSize="12.5" Margin="0,5,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- How desktop control works -->
+                <Border Style="{StaticResource SoftCardStyle}" Padding="18,16" Margin="0,14,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="36" Height="36" CornerRadius="18" Background="{DynamicResource SurfaceStrongBrush}">
+                            <TextBlock Text="i" FontFamily="{StaticResource DisplayFont}" FontSize="16" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="How Goatify plays music" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="Goatify includes its own streaming engine, built on the open-source librespot engine. After you log in with Spotify, audio comes straight from Spotify to Goatify. You can close Spotify desktop completely; the player, desktop wheel, widgets, tray, and hotkeys keep working."
+                                       Style="{StaticResource BodySecondaryTextStyle}" FontSize="12" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
