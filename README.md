@@ -90,6 +90,7 @@ Notes:
 - Goatify never asks for your Spotify password. The Client ID is not a secret and is saved in `settings.json`. The Soloist API key is never written to `settings.json`, logs, or command lines.
 - Spotify Premium is required for streaming.
 - **Cancel** stops waiting. **Disconnect** stops the engine, deletes the librespot cache, removes the saved Soloist key and session, and deletes the saved login. To revoke access on Spotify's side, remove your app on your Spotify account's apps page and delete the key on the Soloist dashboard.
+- **Change key** replaces the Soloist key. **Turn off Soloist** removes the Soloist key and session at once and returns to the built-in player (your account logins stay).
 - Soloist builds expire 90 days after their build date. Goatify then downloads a fresh build from Spotify automatically (on the next start or when Soloist exits with code 10).
 - Why two logins? Spotify blocks Web API calls from the desktop player identity, and it does not give the streaming permission to personal apps. Goatify uses the desktop identity for the player and your own free app for the library.
 - If Spotify rejects the saved player login (for example after a password change), Goatify clears the engine cache and retries once. If that fails, select **Disconnect**, then link the player again.

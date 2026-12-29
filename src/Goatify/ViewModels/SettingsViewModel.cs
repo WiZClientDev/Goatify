@@ -149,6 +149,10 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _memoryTimer;
     private readonly DispatcherTimer _sliderTimer;
     private Action<AppSettings>? _pendingSliderUpdate;
+    private double? _pendingGlassOpacity;
+    private double? _pendingGlassBlur;
+    private double? _pendingCornerScale;
+    private bool _sliderFlushInProgress;
 
     private bool _isPairing;
     private bool _isWaitingForBrowser;
@@ -165,6 +169,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private bool _soloistBusy;
     private string _soloistStatus = "";
     private string _soloistError = "";
+    private bool _soloistChangeKey;
     private bool _isConnecting;
     private bool _isDisconnecting;
     private bool _isConnected;
@@ -209,6 +214,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         ConnectLibraryCommand = new AsyncRelayCommand(ConnectLibraryAsync, () => CanConnectLibrary);
         DisconnectCommand = new AsyncRelayCommand(DisconnectAsync, () => CanDisconnect);
         SaveSoloistKeyCommand = new AsyncRelayCommand(SaveSoloistKeyAsync, () => CanSaveSoloist);
+        CancelSoloistKeyChangeCommand = new RelayCommand(CancelSoloistKeyChange);
+        ChangeSoloistKeyCommand = new RelayCommand(ChangeSoloistKey);
+        TurnOffSoloistCommand = new AsyncRelayCommand(TurnOffSoloistAsync, () => CanTurnOffSoloist);
         OpenSoloistKeyPageCommand = new RelayCommand(OpenSoloistKeyPage);
         OpenPairingCommand = new RelayCommand(OpenPairing);
         OpenDeveloperDashboardCommand = new RelayCommand(OpenDeveloperDashboard);
@@ -234,6 +242,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         _settings.Changed += OnSettingsChanged;
         _services.Auth.AuthStateChanged += OnAuthStateChanged;
         _services.Auth.PairingStarted += OnPairingStarted;
+        _services.Engine.StatusChanged += OnEngineStatusChanged;
 
         UpdateDerivedFromSettings();
     }
@@ -257,6 +266,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand ConnectLibraryCommand { get; }
     public AsyncRelayCommand DisconnectCommand { get; }
     public AsyncRelayCommand SaveSoloistKeyCommand { get; }
+    public RelayCommand CancelSoloistKeyChangeCommand { get; }
+    public RelayCommand ChangeSoloistKeyCommand { get; }
+    public AsyncRelayCommand TurnOffSoloistCommand { get; }
     public RelayCommand OpenSoloistKeyPageCommand { get; }
     public RelayCommand OpenPairingCommand { get; }
     public RelayCommand OpenDeveloperDashboardCommand { get; }
@@ -355,12 +367,25 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     public bool PlayerReady => HasSoloistReady || HasPlaybackLink;
 
     public bool SoloistBusy => _soloistBusy;
-    public bool CanSaveSoloist => !IsBusy && !_soloistBusy && !HasSoloistReady && !IsDemoMode && SoloistService.LooksLikeApiKey(_soloistApiKey);
-    public string SoloistSaveButtonText => _soloistBusy ? "Setting up…" : "Save key and use Spotify Soloist";
+    public bool CanSaveSoloist => !IsBusy && !_soloistBusy && !IsDemoMode && SoloistService.LooksLikeApiKey(_soloistApiKey) && (!HasSoloistReady || _soloistChangeKey);
+    public string SoloistSaveButtonText => _soloistBusy ? "Setting up…" : (HasSoloistReady && _soloistChangeKey) ? "Save new key" : "Save key and use Spotify Soloist";
     public string SoloistStatusText => _soloistStatus;
     public bool HasSoloistStatus => !string.IsNullOrWhiteSpace(_soloistStatus);
     public string SoloistErrorText => _soloistError;
     public bool HasSoloistError => !string.IsNullOrWhiteSpace(_soloistError);
+
+    /// <summary>True while the key input is shown (no key yet, or the user chose Change key).</summary>
+    public bool SoloistSetupVisible => !IsDemoMode && (!_soloist.IsReady || _soloistChangeKey);
+
+    /// <summary>True while the green "Soloist is ready" block is shown.</summary>
+    public bool ShowSoloistReady => IsDemoMode || (_soloist.IsReady && !_soloistChangeKey);
+
+    public bool CanChangeSoloist => HasSoloistReady && !IsBusy && !_soloistBusy && !IsDemoMode;
+    public bool CanTurnOffSoloist => CanChangeSoloist;
+
+    /// <summary>The engine's Soloist error (rejected key, stopped process, pairing hint), shown under the ready block.</summary>
+    public string SoloistEngineErrorText => HasSoloistReady ? _services.Engine.LastError ?? "" : "";
+    public bool HasSoloistEngineError => SoloistEngineErrorText.Length > 0;
 
     /// <summary>Spotify app Client ID typed by the user. Saved to settings.json (not a secret).</summary>
     public string SpotifyClientId
@@ -488,7 +513,28 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         _sliderTimer.Stop();
         var pending = _pendingSliderUpdate;
         _pendingSliderUpdate = null;
-        if (pending != null && !_disposed) _settings.Update(pending);
+        if (pending == null || _disposed) return;
+        // Settings.Update raises Changed synchronously on this thread. Skip the full-view binding
+        // refresh for slider ticks; the theme listener still repaints and only the slider readouts
+        // are raised below.
+        _sliderFlushInProgress = true;
+        try
+        {
+            _settings.Update(pending);
+        }
+        finally
+        {
+            _sliderFlushInProgress = false;
+        }
+        _pendingGlassOpacity = null;
+        _pendingGlassBlur = null;
+        _pendingCornerScale = null;
+        OnPropertyChanged(nameof(GlassOpacityPercent));
+        OnPropertyChanged(nameof(GlassOpacityText));
+        OnPropertyChanged(nameof(GlassBlur));
+        OnPropertyChanged(nameof(GlassBlurText));
+        OnPropertyChanged(nameof(CornerScale));
+        OnPropertyChanged(nameof(CornerScaleText));
     }
 
     public async Task InitializeAsync()
@@ -688,6 +734,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(SoloistApiKey));
             _soloistBusy = false;
             _soloistStatus = "";
+            _soloistChangeKey = false;
             RaiseSoloistProperties();
             SetStatus("Spotify Soloist is ready. Goatify now plays through Spotify's own player.", false);
             await _services.Playback.RestartEngineAsync();
@@ -702,6 +749,66 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void ChangeSoloistKey()
+    {
+        if (!CanChangeSoloist) return;
+        _soloistChangeKey = true;
+        _soloistError = "";
+        _soloistStatus = "";
+        RaiseSoloistProperties();
+    }
+
+    private void CancelSoloistKeyChange()
+    {
+        if (!_soloistChangeKey) return;
+        _soloistChangeKey = false;
+        _soloistApiKey = "";
+        _soloistError = "";
+        OnPropertyChanged(nameof(SoloistApiKey));
+        RaiseSoloistProperties();
+    }
+
+    /// <summary>Removes the Soloist key and session so Goatify falls back to the bundled player. Account logins stay.</summary>
+    private async Task TurnOffSoloistAsync()
+    {
+        if (!CanTurnOffSoloist) return;
+        _soloistBusy = true;
+        _soloistError = "";
+        _soloistStatus = "Turning off Spotify Soloist…";
+        RaiseSoloistProperties();
+        try
+        {
+            await _services.Engine.StopAsync();
+            _services.Engine.ForgetSoloistLogin();
+            _soloistChangeKey = false;
+            _soloistApiKey = "";
+            _soloistStatus = "";
+            _soloistBusy = false;
+            OnPropertyChanged(nameof(SoloistApiKey));
+            RaiseSoloistProperties();
+            SetStatus("Spotify Soloist is turned off. Goatify uses the built-in player again.", false);
+            await _services.Playback.RestartEngineAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Turning off Spotify Soloist failed", ex);
+            _soloistBusy = false;
+            _soloistStatus = "";
+            _soloistError = "Spotify Soloist could not be turned off. Try again.";
+            RaiseSoloistProperties();
+        }
+    }
+
+    private void OnEngineStatusChanged(object? sender, EventArgs e)
+    {
+        RunOnUi(() =>
+        {
+            if (_disposed) return;
+            OnPropertyChanged(nameof(SoloistEngineErrorText));
+            OnPropertyChanged(nameof(HasSoloistEngineError));
+        });
+    }
+
     private void RaiseSoloistProperties()
     {
         OnPropertyChanged(nameof(HasSoloistReady));
@@ -714,6 +821,12 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasSoloistStatus));
         OnPropertyChanged(nameof(SoloistErrorText));
         OnPropertyChanged(nameof(HasSoloistError));
+        OnPropertyChanged(nameof(SoloistSetupVisible));
+        OnPropertyChanged(nameof(ShowSoloistReady));
+        OnPropertyChanged(nameof(CanChangeSoloist));
+        OnPropertyChanged(nameof(CanTurnOffSoloist));
+        OnPropertyChanged(nameof(SoloistEngineErrorText));
+        OnPropertyChanged(nameof(HasSoloistEngineError));
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -1143,11 +1256,14 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     public double GlassOpacityPercent
     {
-        get => Math.Round(_settings.Settings.GlassOpacity * 100);
+        get => _pendingGlassOpacity ?? Math.Round(_settings.Settings.GlassOpacity * 100);
         set
         {
             var v = Math.Clamp(Math.Round(value), 35, 92);
-            if (Math.Abs(_settings.Settings.GlassOpacity * 100 - v) < 0.01) return;
+            // Compare against the queued target, not the persisted value: dragging 50 → 54 → 50
+            // inside one timer tick must end at 50.
+            if (Math.Abs((_pendingGlassOpacity ?? Math.Round(_settings.Settings.GlassOpacity * 100)) - v) < 0.01) return;
+            _pendingGlassOpacity = v;
             QueueSliderUpdate(s => s.GlassOpacity = v / 100.0);
         }
     }
@@ -1156,11 +1272,12 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     public double GlassBlur
     {
-        get => Math.Clamp(_settings.Settings.GlassBlur, 0, 48);
+        get => _pendingGlassBlur ?? Math.Clamp(_settings.Settings.GlassBlur, 0, 48);
         set
         {
             var v = Math.Clamp((int)Math.Round(value), 0, 48);
-            if (_settings.Settings.GlassBlur == v) return;
+            if (Math.Abs((_pendingGlassBlur ?? _settings.Settings.GlassBlur) - v) < 0.01) return;
+            _pendingGlassBlur = v;
             QueueSliderUpdate(s => s.GlassBlur = v);
         }
     }
@@ -1169,11 +1286,12 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     public double CornerScale
     {
-        get => Math.Round(Math.Clamp(_settings.Settings.CornerScale, 0.5, 1.5), 2);
+        get => _pendingCornerScale ?? Math.Round(Math.Clamp(_settings.Settings.CornerScale, 0.5, 1.5), 2);
         set
         {
             var v = Math.Round(Math.Clamp(Math.Round(value / 0.05) * 0.05, 0.5, 1.5), 2);
-            if (Math.Abs(_settings.Settings.CornerScale - v) < 0.001) return;
+            if (Math.Abs((_pendingCornerScale ?? _settings.Settings.CornerScale) - v) < 0.001) return;
+            _pendingCornerScale = v;
             QueueSliderUpdate(s => s.CornerScale = v);
         }
     }
@@ -1408,9 +1526,12 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     private void OnSettingsChanged(object? sender, EventArgs e)
     {
+        // Slider flushes raise their own properties in FlushSliderUpdates; a full-view refresh
+        // (PropertyChanged for every binding) would make the drag stutter.
+        if (_sliderFlushInProgress) return;
         RunOnUi(() =>
         {
-            if (_disposed) return;
+            if (_disposed || _sliderFlushInProgress) return;
             UpdateDerivedFromSettings();
             OnAllPropertiesChanged();
         });
@@ -1426,12 +1547,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        FlushSliderUpdates();
         _disposed = true;
-        _pendingSliderUpdate = null;
         _sliderTimer.Stop();
         _memoryTimer.Stop();
         _settings.Changed -= OnSettingsChanged;
         _services.Auth.AuthStateChanged -= OnAuthStateChanged;
         _services.Auth.PairingStarted -= OnPairingStarted;
+        _services.Engine.StatusChanged -= OnEngineStatusChanged;
     }
 }

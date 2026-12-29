@@ -620,7 +620,7 @@ public sealed class GoatifyEngineService : IDisposable
             if (IsRunning && !ct.IsCancellationRequested)
             {
                 LastError = UsingSoloist
-                    ? "Spotify Soloist is running. Open the Spotify app on your phone or PC once, pick this device in the device list and start a song once."
+                    ? "Spotify Soloist is running but not in your account's device list yet. Open the Spotify app once, pick this device and start a song. If you already paired it, check the Soloist API key in Settings."
                     : "The Goatify player is still connecting. Make sure Spotify Premium is active, then try again.";
                 SetStatus("Engine not ready", LastError);
             }

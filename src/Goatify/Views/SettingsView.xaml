@@ -329,7 +329,7 @@
                                             </Border>
                                         </Grid>
 
-                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding NeedsSoloistSetup, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding SoloistSetupVisible, Converter={StaticResource BoolToVis}}">
                                             <TextBlock Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap" LineHeight="19"
                                                        Text="Spotify Soloist is Spotify's own player for apps. Use it when the built-in player cannot play songs on your account, because Spotify refuses its audio key. Soloist needs Spotify Premium and plays through your normal Windows sound output."/>
                                             <Button Content="Open Spotify Soloist key page" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left"
@@ -350,15 +350,26 @@
                                                        Visibility="{Binding HasSoloistError, Converter={StaticResource BoolToVis}}"/>
                                             <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="17"
                                                        Text="Goatify downloads Soloist from Spotify after you save your key. First time only: open the Spotify app on your phone or PC, pick this device in the device list and start a song once. After that you can keep Spotify closed."/>
+                                            <Button Content="Keep my current key" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                                    Command="{Binding CancelSoloistKeyChangeCommand}"
+                                                    Visibility="{Binding HasSoloistReady, Converter={StaticResource BoolToVis}}"/>
                                         </StackPanel>
 
-                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding HasSoloistReady, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding ShowSoloistReady, Converter={StaticResource BoolToVis}}">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
                                                 <TextBlock Text="Spotify Soloist is ready. Goatify plays through Spotify's own player." Style="{StaticResource BodySecondaryTextStyle}" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                             </StackPanel>
+                                            <TextBlock Text="{Binding SoloistEngineErrorText}" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource DangerBrush}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                                       Visibility="{Binding HasSoloistEngineError, Converter={StaticResource BoolToVis}}"/>
                                             <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="17"
                                                        Text="First time only: open the Spotify app on your phone or PC, pick this device in the device list and start a song once. After that you can keep Spotify closed."/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                <Button Content="Change key" Style="{StaticResource SecondaryButtonStyle}" MinWidth="110"
+                                                        Command="{Binding ChangeSoloistKeyCommand}" IsEnabled="{Binding CanChangeSoloist}"/>
+                                                <Button Content="Turn off Soloist" Style="{StaticResource SecondaryButtonStyle}" MinWidth="130" Margin="8,0,0,0"
+                                                        Command="{Binding TurnOffSoloistCommand}" IsEnabled="{Binding CanTurnOffSoloist}"/>
+                                            </StackPanel>
                                         </StackPanel>
 
                                         <StackPanel Visibility="{Binding NeedsSoloistSetup, Converter={StaticResource BoolToVis}}">
