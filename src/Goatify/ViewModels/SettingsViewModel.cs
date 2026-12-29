@@ -358,7 +358,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>True when Spotify Soloist is installed with a saved API key and is the player Goatify uses.</summary>
-    public bool HasSoloistReady => IsDemoMode || _soloist.IsReady;
+    public bool HasSoloistReady => !IsDemoMode && _soloist.IsReady;
 
     /// <summary>True while Spotify Soloist still needs to be set up.</summary>
     public bool NeedsSoloistSetup => !IsDemoMode && !_soloist.IsReady;
@@ -378,7 +378,10 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     public bool SoloistSetupVisible => !IsDemoMode && (!_soloist.IsReady || _soloistChangeKey);
 
     /// <summary>True while the green "Soloist is ready" block is shown.</summary>
-    public bool ShowSoloistReady => IsDemoMode || (_soloist.IsReady && !_soloistChangeKey);
+    public bool ShowSoloistReady => !IsDemoMode && _soloist.IsReady && !_soloistChangeKey;
+
+    /// <summary>Demo mode plays sample music, so the real player card is hidden there.</summary>
+    public bool ShowPlayerCard => !IsDemoMode;
 
     public bool CanChangeSoloist => HasSoloistReady && !IsBusy && !_soloistBusy && !IsDemoMode;
     public bool CanTurnOffSoloist => CanChangeSoloist;
@@ -969,8 +972,6 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(NeedsLibraryLogin));
         OnPropertyChanged(nameof(NeedsPlaybackLink));
         OnPropertyChanged(nameof(ShowClientIdHint));
-        OnPropertyChanged(nameof(PlayerReady));
-        OnPropertyChanged(nameof(CanSaveSoloist));
         RaiseSoloistProperties();
         RaiseBusyProperties();
     }

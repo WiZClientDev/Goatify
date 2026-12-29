@@ -63,7 +63,6 @@ public sealed class MainViewModel : ObservableObject
     private string _toastMessage = "";
     private bool _hasToast;
     private bool _soloistNoticeDismissed;
-    private bool _lastAudioKeysRefused;
 
     public MainViewModel(AppServices services)
     {
@@ -799,7 +798,6 @@ public sealed class MainViewModel : ObservableObject
         _services.Playback.UserMessage += OnPlaybackUserMessage;
         _services.Settings.Changed += OnSettingsChanged;
         _services.Engine.StatusChanged += OnEngineStatusChanged;
-        _lastAudioKeysRefused = _services.Engine.AudioKeysRefused;
 
         if (IsDemoMode)
         {
@@ -1343,21 +1341,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void OnEngineStatusChanged(object? sender, EventArgs e)
     {
-        var refused = _services.Engine.AudioKeysRefused;
-        RunOnUi(() =>
-        {
-            if (!refused)
-            {
-                _lastAudioKeysRefused = false;
-            }
-            else if (!_lastAudioKeysRefused)
-            {
-                // A new refusal brings the notice back even if it was dismissed before.
-                _lastAudioKeysRefused = true;
-                _soloistNoticeDismissed = false;
-            }
-            OnPropertyChanged(nameof(ShowSoloistNotice));
-        });
+        RunOnUi(() => OnPropertyChanged(nameof(ShowSoloistNotice)));
     }
 
     private void DismissSoloistNotice()

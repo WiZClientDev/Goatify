@@ -467,7 +467,8 @@
                                 </Border>
 
                                 <!-- Player choice also stays available after the account is connected. -->
-                                <Border Style="{StaticResource SoftCardStyle}" Padding="18" Margin="0,12,0,0">
+                                <Border Style="{StaticResource SoftCardStyle}" Padding="18" Margin="0,12,0,0"
+                                        Visibility="{Binding ShowPlayerCard, Converter={StaticResource BoolToVis}}">
                                     <StackPanel>
                                         <Grid>
                                             <Grid.ColumnDefinitions>

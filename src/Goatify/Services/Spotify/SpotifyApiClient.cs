@@ -633,10 +633,13 @@ public sealed class SpotifyApiClient
                 {
                     if (string.IsNullOrWhiteSpace(text)) return null;
                     // Player commands (pause, seek, next, play, ...) can answer 200 with a short
-                    // plain-text receipt instead of 204 with an empty body. Only parse real JSON
-                    // bodies; a non-JSON success body simply means "done, no data".
+                    // plain-text receipt and no Content-Type instead of 204 with an empty body.
+                    // Treat that as "done, no data". Bodies from JSON endpoints still have to
+                    // be JSON, so a proxy or error page cannot silently look like empty data.
                     var first = text.AsSpan().TrimStart("\uFEFF \t\r\n");
-                    if (first.Length == 0 || (first[0] != '{' && first[0] != '['))
+                    if (first.Length == 0) return null;
+                    var mediaType = response.Content.Headers.ContentType?.MediaType;
+                    if (first[0] != '{' && first[0] != '[' && string.IsNullOrEmpty(mediaType))
                     {
                         return null;
                     }
