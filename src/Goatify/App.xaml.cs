@@ -51,14 +51,11 @@ public partial class App : Application
             Services.Widgets.OpenMainRequested += (_, _) => ShowMainWindow();
             WireServices();
 
-            _mainWindow = new MainWindow();
-            MainWindow = _mainWindow;
-            _mainWindow.Closing += OnMainWindowClosing;
-
             if (!startMinimized)
             {
-                _mainWindow.Show();
-                _mainWindow.Activate();
+                var window = EnsureMainWindow();
+                window.Show();
+                window.Activate();
             }
             else if (!settings.FirstTrayHintShown)
             {
@@ -185,22 +182,35 @@ public partial class App : Application
 
     public void ShowMainWindow()
     {
-        if (_isQuitting || _mainWindow == null) return;
+        if (_isQuitting) return;
         if (!Dispatcher.CheckAccess())
         {
             Dispatcher.BeginInvoke(ShowMainWindow);
             return;
         }
 
-        if (!_mainWindow.IsVisible) _mainWindow.Show();
-        if (_mainWindow.WindowState == WindowState.Minimized) _mainWindow.WindowState = WindowState.Normal;
-        _mainWindow.ShowInTaskbar = true;
-        _mainWindow.Activate();
+        // The main window is built on first use. A tray-only start keeps the window out of memory.
+        var window = EnsureMainWindow();
+        if (!window.IsVisible) window.Show();
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.ShowInTaskbar = true;
+        window.Activate();
         // Briefly toggling Topmost nudges Windows to bring the window to the front.
-        _mainWindow.Topmost = true;
-        _mainWindow.Topmost = false;
-        _mainWindow.Activate();
-        _mainWindow.Focus();
+        window.Topmost = true;
+        window.Topmost = false;
+        window.Activate();
+        window.Focus();
+    }
+
+    private MainWindow EnsureMainWindow()
+    {
+        if (_mainWindow == null)
+        {
+            _mainWindow = new MainWindow();
+            MainWindow = _mainWindow;
+            _mainWindow.Closing += OnMainWindowClosing;
+        }
+        return _mainWindow;
     }
 
     public void Quit()

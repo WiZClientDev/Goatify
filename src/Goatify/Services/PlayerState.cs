@@ -18,12 +18,15 @@ public sealed class PlayerState : ObservableObject, IDisposable
     private DateTime _baseUtc = DateTime.UtcNow;
     private int _basePositionMs;
     private int _positionMs;
+    private string _positionText = "0:00";
+    private string _durationText = "0:00";
 
     public PlayerState()
     {
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(250)
+            // Two updates per second are smooth enough for the progress bar and keep idle CPU low.
+            Interval = TimeSpan.FromMilliseconds(500)
         };
         _timer.Tick += (_, _) => Tick();
     }
@@ -56,8 +59,8 @@ public sealed class PlayerState : ObservableObject, IDisposable
 
     public int PositionMs => _positionMs;
     public double Progress => _now.DurationMs > 0 ? Math.Clamp(_positionMs / (double)_now.DurationMs, 0, 1) : 0;
-    public string PositionText => TimeUtil.Format(_positionMs);
-    public string DurationText => TimeUtil.Format(_now.DurationMs);
+    public string PositionText => _positionText;
+    public string DurationText => _durationText;
 
     public string SourceBadge => _source switch
     {
@@ -78,6 +81,8 @@ public sealed class PlayerState : ObservableObject, IDisposable
         _basePositionMs = Math.Clamp(now.ProgressMs, 0, Math.Max(now.DurationMs, 0));
         _baseUtc = DateTime.UtcNow;
         _positionMs = _basePositionMs;
+        _positionText = TimeUtil.Format(_positionMs);
+        _durationText = TimeUtil.Format(_now.DurationMs);
 
         if (now.IsPlaying && now.HasTrack)
         {
@@ -147,7 +152,12 @@ public sealed class PlayerState : ObservableObject, IDisposable
         _positionMs = _basePositionMs;
         OnPropertyChanged(nameof(PositionMs));
         OnPropertyChanged(nameof(Progress));
-        OnPropertyChanged(nameof(PositionText));
+        var text = TimeUtil.Format(_positionMs);
+        if (!string.Equals(text, _positionText, StringComparison.Ordinal))
+        {
+            _positionText = text;
+            OnPropertyChanged(nameof(PositionText));
+        }
     }
 
     private void Tick()
@@ -160,7 +170,13 @@ public sealed class PlayerState : ObservableObject, IDisposable
         _positionMs = next;
         OnPropertyChanged(nameof(PositionMs));
         OnPropertyChanged(nameof(Progress));
-        OnPropertyChanged(nameof(PositionText));
+        // The clock text only changes once per second; skip text layout on the other ticks.
+        var text = TimeUtil.Format(next);
+        if (!string.Equals(text, _positionText, StringComparison.Ordinal))
+        {
+            _positionText = text;
+            OnPropertyChanged(nameof(PositionText));
+        }
     }
 
     public void Dispose()

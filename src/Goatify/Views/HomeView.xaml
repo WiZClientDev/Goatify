@@ -154,7 +154,7 @@
                                     <Border.Effect>
                                         <DropShadowEffect BlurRadius="30" ShadowDepth="10" Opacity="0.45" Color="Black"/>
                                     </Border.Effect>
-                                    <shell:RoundedArt Width="196" Height="196" Radius="18" DecodeWidth="480" GlyphSize="56"
+                                    <shell:RoundedArt Width="196" Height="196" Radius="18" DecodeWidth="360" GlyphSize="56"
                                                       Source="{Binding HeroImage}" Url="{Binding HeroImageUrl}"/>
                                 </Border>
 
@@ -243,7 +243,7 @@
                                             CommandParameter="{Binding}" ToolTip="{Binding Title}">
                                         <StackPanel Width="156" Margin="4,0,12,10">
                                             <Grid Width="156" Height="156">
-                                                <shell:RoundedArt Width="156" Height="156" Radius="16" DecodeWidth="320"
+                                                <shell:RoundedArt Width="156" Height="156" Radius="16" DecodeWidth="280"
                                                                   Url="{Binding AlbumArtUrl}" GlyphSize="44"/>
                                                 <Border CornerRadius="16" Background="#5A000000" IsHitTestVisible="False"
                                                         Style="{StaticResource HoverOverlayStyle}"/>

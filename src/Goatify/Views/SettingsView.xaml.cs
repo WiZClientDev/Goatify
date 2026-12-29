@@ -5,10 +5,11 @@ using Goatify.ViewModels;
 
 namespace Goatify.Views;
 
-public partial class SettingsView : UserControl
+public partial class SettingsView : UserControl, IDisposable
 {
     private readonly SettingsViewModel? _viewModel;
     private bool _loading;
+    private bool _disposed;
 
     public SettingsView()
     {
@@ -62,5 +63,13 @@ public partial class SettingsView : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         _viewModel?.OnViewUnloaded();
+        Dispose();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _viewModel?.Dispose();
     }
 }

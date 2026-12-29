@@ -158,7 +158,7 @@
                                         <Border.Effect>
                                             <DropShadowEffect BlurRadius="26" ShadowDepth="8" Opacity="0.4" Color="Black"/>
                                         </Border.Effect>
-                                        <shell:RoundedArt Width="164" Height="164" Radius="18" DecodeWidth="420" GlyphSize="48"
+                                        <shell:RoundedArt Width="164" Height="164" Radius="18" DecodeWidth="320" GlyphSize="48"
                                                           Url="{Binding SelectedPlaylist.ImageUrl}"/>
                                     </Border>
                                     <StackPanel Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center">

@@ -237,7 +237,7 @@
                                             CommandParameter="{Binding}" ToolTip="{Binding Name}">
                                         <StackPanel Width="150" Margin="0,0,14,18">
                                             <Grid Width="150" Height="150">
-                                                <shell:RoundedArt Width="150" Height="150" Radius="16" DecodeWidth="300"
+                                                <shell:RoundedArt Width="150" Height="150" Radius="16" DecodeWidth="260"
                                                                   Url="{Binding ImageUrl}" GlyphSize="42"/>
                                                 <Border CornerRadius="16" Background="#5A000000" IsHitTestVisible="False"
                                                         Style="{StaticResource HoverOverlayStyle}"/>
@@ -276,7 +276,7 @@
                                             CommandParameter="{Binding}" ToolTip="Play artist">
                                         <StackPanel Width="118" Margin="0,0,12,18">
                                             <Grid Width="112" Height="112" HorizontalAlignment="Center">
-                                                <shell:RoundedArt Width="112" Height="112" Radius="56" DecodeWidth="260"
+                                                <shell:RoundedArt Width="112" Height="112" Radius="56" DecodeWidth="200"
                                                                   Url="{Binding ImageUrl}" GlyphSize="38"/>
                                                 <Border CornerRadius="56" Background="#5A000000" IsHitTestVisible="False"
                                                         Style="{StaticResource HoverOverlayStyle}"/>

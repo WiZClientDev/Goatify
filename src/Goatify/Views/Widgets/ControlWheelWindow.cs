@@ -163,6 +163,15 @@ public sealed class ControlWheelWindow : Window
 
     private ImageSource? _lastArt;
     private bool _artApplied;
+    private int _refreshQueued;
+    private bool _knobBuilt;
+    private bool _wheelBuilt;
+    private bool _deckCollapsedBuilt;
+    private bool _deckExpandedBuilt;
+    private double _lastKnobSweep = -1;
+    private double _lastSeekSweep = -1;
+    private double _lastVolumeSweep = -1;
+    private readonly Dictionary<Button, bool> _toggleStates = new();
 
     public ControlWheelWindow(PlayerState player, PlaybackService playback, SettingsService settings, double initialLeft, double initialTop)
     {
@@ -218,12 +227,9 @@ public sealed class ControlWheelWindow : Window
             }
         };
 
-        BuildKnobLayer();
-        BuildDeckCollapsedLayer();
-        BuildWheelLayer();
-        BuildDeckExpandedLayer();
+        // Build only the layers the active style shows. Other layers are built when the style changes.
+        EnsureStyleLayers();
 
-        foreach (var element in _knobElements) _knobLayer.Children.Add(element);
         _root.Children.Add(_knobLayer);
         _root.Children.Add(_deckCollapsedLayer);
         _root.Children.Add(_wheelLayer);
@@ -245,6 +251,7 @@ public sealed class ControlWheelWindow : Window
         PreviewMouseWheel += OnPreviewMouseWheel;
         MouseEnter += OnMouseEnterWindow;
         MouseLeave += OnMouseLeaveWindow;
+        IsVisibleChanged += (_, _) => { if (IsVisible && !_closed) RefreshVisuals(); };
         Closed += OnClosed;
 
         _player.PropertyChanged += OnPlayerPropertyChanged;
@@ -289,6 +296,10 @@ public sealed class ControlWheelWindow : Window
             var wasExpanded = _expanded;
             if (wasExpanded) Collapse(skipAnimation: true);
             _style = style;
+            EnsureStyleLayers();
+            _lastKnobSweep = -1;
+            _lastSeekSweep = -1;
+            _lastVolumeSweep = -1;
             ApplyStyleVisuals();
             if (wasExpanded) Expand();
             else ApplyCollapsedLayout();
@@ -309,7 +320,7 @@ public sealed class ControlWheelWindow : Window
             WidgetNative.SetTopmostNoActivate(this, topmost);
         }
 
-        RefreshVisuals();
+        RefreshVisuals(forceArt: true);
     }
 
     public void CollapseFromOutside()
@@ -342,6 +353,37 @@ public sealed class ControlWheelWindow : Window
     // -----------------------------------------------------------------
     // Visual tree builders
     // -----------------------------------------------------------------
+
+    /// <summary>Builds the visual layers for the active style only, saving memory and startup time.</summary>
+    private void EnsureStyleLayers()
+    {
+        if (_style == "deck")
+        {
+            if (!_deckCollapsedBuilt)
+            {
+                _deckCollapsedBuilt = true;
+                BuildDeckCollapsedLayer();
+            }
+            if (!_deckExpandedBuilt)
+            {
+                _deckExpandedBuilt = true;
+                BuildDeckExpandedLayer();
+            }
+            return;
+        }
+
+        if (!_knobBuilt)
+        {
+            _knobBuilt = true;
+            BuildKnobLayer();
+            foreach (var element in _knobElements) _knobLayer.Children.Add(element);
+        }
+        if (!_wheelBuilt)
+        {
+            _wheelBuilt = true;
+            BuildWheelLayer();
+        }
+    }
 
     private void BuildKnobLayer()
     {
@@ -1141,13 +1183,15 @@ public sealed class ControlWheelWindow : Window
 
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_closed) return;
-        if (!Dispatcher.CheckAccess())
+        if (_closed || !IsVisible) return;
+
+        // One tick changes position, progress and text together. Refresh once per UI pass.
+        if (Interlocked.Exchange(ref _refreshQueued, 1) == 1) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
-            Dispatcher.BeginInvoke(new Action(() => { if (!_closed) RefreshVisuals(); }));
-            return;
-        }
-        RefreshVisuals();
+            Interlocked.Exchange(ref _refreshQueued, 0);
+            if (!_closed && IsVisible) RefreshVisuals();
+        }));
     }
 
     private void RefreshVisuals(bool forceArt = false)
@@ -1176,8 +1220,8 @@ public sealed class ControlWheelWindow : Window
         var positionText = _player.PositionText;
         var durationText = _player.DurationText;
 
-        // ---------------- Collapsed knob ----------------
-        if (_knobProgressTrack != null)
+        // ---------------- Collapsed knob (wheel, orb and ring styles) ----------------
+        if (_style != "deck" && _knobProgressTrack != null)
         {
             _knobProgressTrack.Stroke = _showProgress ? FaintWhite : TransparentBrush;
             _knobProgressPath.StrokeThickness = _showProgress ? 3 : 0;
@@ -1186,13 +1230,18 @@ public sealed class ControlWheelWindow : Window
             if (_knobProgressPath != null)
             {
                 var sweep = _showProgress ? progress * 359.6 : 0;
-                _knobProgressPath.Visibility = sweep > 0.2 ? Visibility.Visible : Visibility.Collapsed;
-                _knobProgressPath.Data = sweep > 0.2 ? BuildArc(KnobCx, KnobCy, KnobRingR, 0, sweep) : null;
+                // Only rebuild the arc geometry when the sweep really moved.
+                if (forceArt || Math.Abs(sweep - _lastKnobSweep) > 0.1)
+                {
+                    _lastKnobSweep = sweep;
+                    _knobProgressPath.Visibility = sweep > 0.2 ? Visibility.Visible : Visibility.Collapsed;
+                    _knobProgressPath.Data = sweep > 0.2 ? BuildArc(KnobCx, KnobCy, KnobRingR, 0, sweep) : null;
+                }
             }
         }
 
         // ---------------- Collapsed deck ----------------
-        if (_deckTitle != null)
+        if (_style == "deck" && _deckTitle != null)
         {
             _deckTitle.Text = hasTrack ? _player.Title : "Nothing playing";
             _deckArtist.Text = hasTrack ? _player.Artist : "Log in to start";
@@ -1202,8 +1251,8 @@ public sealed class ControlWheelWindow : Window
         }
 
         // ---------------- Expanded wheel ----------------
-        if (_centerGlyph != null) _centerGlyph.Text = playGlyph;
-        if (_captionTitle != null)
+        if (_style != "deck" && _centerGlyph != null) _centerGlyph.Text = playGlyph;
+        if (_style != "deck" && _captionTitle != null)
         {
             _captionTitle.Text = hasTrack ? _player.Title : "Nothing playing";
             _captionArtist.Text = hasTrack ? _player.Artist : "Log in to start";
@@ -1214,16 +1263,20 @@ public sealed class ControlWheelWindow : Window
         var seekProgress = _arcDrag == ArcDragMode.Seek && _player.DurationMs > 0
             ? Math.Clamp(_previewSeekMs / (double)_player.DurationMs, 0, 1)
             : progress;
-        if (_arcDrag == ArcDragMode.Seek && _durationTextForScrub() is { } scrubText) _captionTime.Text = scrubText;
+        if (_style != "deck" && _arcDrag == ArcDragMode.Seek && _durationTextForScrub() is { } scrubText) _captionTime.Text = scrubText;
 
-        if (_seekPath != null && _seekThumb != null)
+        if (_style != "deck" && _seekPath != null && _seekThumb != null)
         {
             var showSeek = _showProgress && hasTrack;
             if (showSeek)
             {
                 var sweep = Math.Max(0.01, seekProgress * 359.7);
-                _seekPath.Visibility = seekProgress > 0.0005 ? Visibility.Visible : Visibility.Collapsed;
-                _seekPath.Data = BuildArc(WheelCx, WheelCy, SeekR, 0, sweep);
+                if (forceArt || Math.Abs(sweep - _lastSeekSweep) > 0.1)
+                {
+                    _lastSeekSweep = sweep;
+                    _seekPath.Visibility = seekProgress > 0.0005 ? Visibility.Visible : Visibility.Collapsed;
+                    _seekPath.Data = BuildArc(WheelCx, WheelCy, SeekR, 0, sweep);
+                }
                 var p = Polar(WheelCx, WheelCy, SeekR, seekProgress * 360);
                 _seekThumb.Visibility = Visibility.Visible;
                 Canvas.SetLeft(_seekThumb, p.X - _seekThumb!.Width / 2);
@@ -1237,26 +1290,30 @@ public sealed class ControlWheelWindow : Window
         }
 
         var volumePercent = _arcDrag == ArcDragMode.Volume ? _volumeDragPercent : Math.Clamp(volume, 0, 100);
-        if (_volumePath != null && _volumeThumb != null)
+        if (_style != "deck" && _volumePath != null && _volumeThumb != null)
         {
             var sweep = Math.Max(0.01, volumePercent / 100.0 * 270.0);
-            _volumePath.Visibility = volumePercent > 0.2 ? Visibility.Visible : Visibility.Collapsed;
-            _volumePath.Data = BuildArc(WheelCx, WheelCy, VolumeR, 225, sweep);
+            if (forceArt || Math.Abs(sweep - _lastVolumeSweep) > 0.1)
+            {
+                _lastVolumeSweep = sweep;
+                _volumePath.Visibility = volumePercent > 0.2 ? Visibility.Visible : Visibility.Collapsed;
+                _volumePath.Data = BuildArc(WheelCx, WheelCy, VolumeR, 225, sweep);
+            }
             var p = Polar(WheelCx, WheelCy, VolumeR, 225 + 270 * volumePercent / 100.0);
             _volumeThumb.Visibility = Visibility.Visible;
             Canvas.SetLeft(_volumeThumb, p.X - _volumeThumb!.Width / 2);
             Canvas.SetTop(_volumeThumb, p.Y - _volumeThumb.Height / 2);
         }
-        if (_volumeReadoutText != null) _volumeReadoutText.Text = $"{Math.Round(volumePercent):0}%";
-        if (_volumeCenterGlyph != null) _volumeCenterGlyph.Text = volumePercent <= 0.5 && _arcDrag != ArcDragMode.Volume ? "\uE74F" : "\uE767";
+        if (_style != "deck" && _volumeReadoutText != null) _volumeReadoutText.Text = $"{Math.Round(volumePercent):0}%";
+        if (_style != "deck" && _volumeCenterGlyph != null) _volumeCenterGlyph.Text = volumePercent <= 0.5 && _arcDrag != ArcDragMode.Volume ? "\uE74F" : "\uE767";
 
         // Play/pause enabled states.
-        if (_centerButton != null) _centerButton.IsEnabled = hasTrack || _player.Source != "none";
-        if (_prevButton != null) _prevButton.IsEnabled = hasTrack;
-        if (_nextButton != null) _nextButton.IsEnabled = hasTrack;
+        if (_style != "deck" && _centerButton != null) _centerButton.IsEnabled = hasTrack || _player.Source != "none";
+        if (_style != "deck" && _prevButton != null) _prevButton.IsEnabled = hasTrack;
+        if (_style != "deck" && _nextButton != null) _nextButton.IsEnabled = hasTrack;
 
         // Quick action states.
-        foreach (var qb in _quickButtons)
+        if (_style != "deck") foreach (var qb in _quickButtons)
         {
             switch (qb.Id)
             {
@@ -1305,7 +1362,7 @@ public sealed class ControlWheelWindow : Window
         }
 
         // Deck expanded quick action states.
-        for (var i = 0; i < _deckQuickButtons.Count; i++)
+        if (_style == "deck") for (var i = 0; i < _deckQuickButtons.Count; i++)
         {
             var button = _deckQuickButtons[i];
             var glyph = _deckQuickGlyphs[i];
@@ -1338,7 +1395,7 @@ public sealed class ControlWheelWindow : Window
         }
 
         // Expanded deck text + slider.
-        if (_deckExpandedTitle != null)
+        if (_style == "deck" && _deckExpandedTitle != null)
         {
             _deckExpandedTitle.Text = hasTrack ? _player.Title : "Nothing playing";
             _deckExpandedArtist.Text = hasTrack ? _player.Artist : "Log in to start";
@@ -1366,8 +1423,11 @@ public sealed class ControlWheelWindow : Window
         return $"{TimeUtil.Format(_previewSeekMs)} / {_player.DurationText}";
     }
 
-    private static void SetToggle(Button button, bool active)
+    private void SetToggle(Button button, bool active)
     {
+        // Setting a resource reference again invalidates the button, so only do it on a state change.
+        if (_toggleStates.TryGetValue(button, out var was) && was == active) return;
+        _toggleStates[button] = active;
         button.SetResourceReference(Control.ForegroundProperty, active ? "AccentBrush" : "TextPrimaryBrush");
         button.BorderThickness = new Thickness(active ? 1.4 : 1);
     }

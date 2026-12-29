@@ -28,6 +28,8 @@ public sealed class PlaybackService : IDisposable
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _engineOps = new(1, 1);
+    private readonly SemaphoreSlim _desktopInitGate = new(1, 1);
+    private bool _desktopInitTried;
     private readonly CancellationTokenSource _cts = new();
     private readonly Dictionary<string, bool> _savedCache = new(StringComparer.Ordinal);
     private readonly object _savedGate = new();
@@ -100,7 +102,7 @@ public sealed class PlaybackService : IDisposable
 
         try
         {
-            await _desktop.InitializeAsync();
+            await InitializeDesktopAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -115,6 +117,30 @@ public sealed class PlaybackService : IDisposable
 
         await RefreshAsync();
         _ = PollLoopAsync(_cts.Token);
+    }
+
+    /// <summary>
+    /// The Windows media fallback is only used when no Spotify account is signed in.
+    /// Skip its WinRT setup for signed-in sessions to keep startup work and memory low.
+    /// </summary>
+    private async Task InitializeDesktopAsync()
+    {
+        if (_desktopInitTried || _demoMode || _disposed || _auth.IsAuthenticated) return;
+        await _desktopInitGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_desktopInitTried || _disposed || _auth.IsAuthenticated) return;
+            _desktopInitTried = true;
+            await _desktop.InitializeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Desktop media initialization failed", ex);
+        }
+        finally
+        {
+            _desktopInitGate.Release();
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -517,6 +543,7 @@ public sealed class PlaybackService : IDisposable
     private async Task HandleDisconnectedAsync()
     {
         await StopEngineAndForgetLoginAsync().ConfigureAwait(false);
+        await InitializeDesktopAsync().ConfigureAwait(false);
         await RefreshAsync().ConfigureAwait(false);
     }
 
@@ -1243,5 +1270,6 @@ public sealed class PlaybackService : IDisposable
         _desktop.StateChanged -= OnDesktopStateChanged;
         _engine.StatusChanged -= OnEngineStatusChanged;
         _cts.Dispose();
+        _desktopInitGate.Dispose();
     }
 }

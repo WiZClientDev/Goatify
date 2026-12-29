@@ -15,7 +15,8 @@ namespace Goatify.Services;
 /// </summary>
 public sealed class ArtworkService : IDisposable
 {
-    private const int MaxMemoryEntries = 80;
+    private const int MaxMemoryEntries = 48;
+    private const long MaxMemoryBytes = 24L * 1024 * 1024;
     private const int MaxDiskEntries = 240;
 
     private readonly HttpClient _http;
@@ -24,8 +25,9 @@ public sealed class ArtworkService : IDisposable
     private readonly Dictionary<string, LinkedListNode<CacheEntry>> _memory = new(StringComparer.Ordinal);
     private readonly LinkedList<CacheEntry> _lru = new();
     private readonly SemaphoreSlim _downloadGate = new(4, 4);
+    private long _memoryBytes;
 
-    private sealed record CacheEntry(string Key, ImageSource Image);
+    private sealed record CacheEntry(string Key, ImageSource Image, long Bytes);
 
     public ArtworkService(SettingsService settings)
     {
@@ -83,20 +85,28 @@ public sealed class ArtworkService : IDisposable
         var image = Decode(bytes, decodeWidth);
         if (image == null) return null;
 
+        // Track the decoded pixel size so a few large covers cannot hold tens of megabytes.
+        var imageBytes = image is BitmapSource bitmapSource
+            ? (long)bitmapSource.PixelWidth * bitmapSource.PixelHeight * 4
+            : decodeWidth * (long)decodeWidth * 4;
+
         lock (_gate)
         {
             if (_memory.TryGetValue(key, out var existing))
             {
                 return existing.Value.Image;
             }
-            var node = new LinkedListNode<CacheEntry>(new CacheEntry(key, image));
+            var node = new LinkedListNode<CacheEntry>(new CacheEntry(key, image, imageBytes));
             _lru.AddFirst(node);
             _memory[key] = node;
-            while (_lru.Count > MaxMemoryEntries && _lru.Last != null)
+            _memoryBytes += imageBytes;
+            while (_lru.Last != null &&
+                   (_lru.Count > MaxMemoryEntries || _memoryBytes > MaxMemoryBytes))
             {
                 var last = _lru.Last;
                 _lru.RemoveLast();
                 _memory.Remove(last.Value.Key);
+                _memoryBytes -= last.Value.Bytes;
             }
         }
         return image;
@@ -123,6 +133,7 @@ public sealed class ArtworkService : IDisposable
         {
             _memory.Clear();
             _lru.Clear();
+            _memoryBytes = 0;
         }
     }
 

@@ -32,7 +32,7 @@
                                       Width="168"
                                       Height="168"
                                       Radius="16"
-                                      DecodeWidth="360"
+                                      DecodeWidth="280"
                                       GlyphSize="48"/>
                     <Border CornerRadius="16" Background="#5A000000" IsHitTestVisible="False">
                         <Border.Style>

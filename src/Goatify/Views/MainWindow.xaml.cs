@@ -71,12 +71,19 @@ public partial class MainWindow : Window
 
         _volumeDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(170) };
         _volumeDebounce.Tick += OnVolumeDebounceTick;
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) return;
+            SyncSeekSlider();
+            SyncVolumeSlider();
+        };
 
         HookSeekSlider();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        Log.Info($"Main window shown (render tier {RenderCapability.Tier >> 16}).");
         // Show the first page at once. Search, Library and Settings are built on first visit.
         EnsurePage(_vm.CurrentPage);
         try
@@ -108,41 +115,57 @@ public partial class MainWindow : Window
     private void EnsurePage(string? page)
     {
         var key = string.IsNullOrWhiteSpace(page) ? "Home" : page;
+
+        if (!_pages.ContainsKey(key))
+        {
+            // Only Home stays alive. Drop other pages when leaving so their visual trees and
+            // view models (Settings is large) do not stay in memory for the whole session.
+            foreach (var pair in _pages.ToList())
+            {
+                pair.Value.Visibility = Visibility.Collapsed;
+                if (string.Equals(pair.Key, "Home", StringComparison.OrdinalIgnoreCase)) continue;
+                PageHost.Children.Remove(pair.Value);
+                _pages.Remove(pair.Key);
+                if (pair.Value is IDisposable disposable)
+                {
+                    try { disposable.Dispose(); }
+                    catch (Exception ex) { Log.Warn($"Disposing the {pair.Key} page failed", ex); }
+                }
+            }
+
+            FrameworkElement view;
+            try
+            {
+                view = key.ToLowerInvariant() switch
+                {
+                    "search" => new SearchView(),
+                    "library" => new LibraryView(),
+                    "settings" => new SettingsView(),
+                    _ => new HomeView()
+                };
+            }
+            catch (Exception ex)
+            {
+                // A broken page must never take the whole shell down.
+                Log.Error($"Could not create the {key} page", ex);
+                view = new TextBlock
+                {
+                    Text = "This page could not load. Open another page and try again.",
+                    Foreground = TryFindResource("TextSecondaryBrush") as Brush,
+                    Margin = new Thickness(28, 24, 28, 24),
+                    TextWrapping = TextWrapping.Wrap
+                };
+            }
+            _pages[key] = view;
+            PageHost.Children.Add(view);
+        }
+
         foreach (var pair in _pages)
         {
             pair.Value.Visibility = string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
-
-        if (_pages.ContainsKey(key)) return;
-
-        FrameworkElement view;
-        try
-        {
-            view = key.ToLowerInvariant() switch
-            {
-                "search" => new SearchView(),
-                "library" => new LibraryView(),
-                "settings" => new SettingsView(),
-                _ => new HomeView()
-            };
-        }
-        catch (Exception ex)
-        {
-            // A broken page must never take the whole shell down.
-            Log.Error($"Could not create the {key} page", ex);
-            view = new TextBlock
-            {
-                Text = "This page could not load. Open another page and try again.",
-                Foreground = TryFindResource("TextSecondaryBrush") as Brush,
-                Margin = new Thickness(28, 24, 28, 24),
-                TextWrapping = TextWrapping.Wrap
-            };
-        }
-        view.Visibility = Visibility.Visible;
-        _pages[key] = view;
-        PageHost.Children.Add(view);
     }
 
     // ---------------------------------------------------------------------
@@ -482,6 +505,8 @@ public partial class MainWindow : Window
 
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // A window hidden in the tray does not need slider updates.
+        if (!IsVisible) return;
         if (e.PropertyName is null or "" or nameof(Services.PlayerState.PositionMs) or nameof(Services.PlayerState.Progress) or nameof(Services.PlayerState.DurationMs))
         {
             SyncSeekSlider();
