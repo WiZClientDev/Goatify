@@ -16,6 +16,7 @@ namespace Goatify.Views;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
+    private readonly Dictionary<string, FrameworkElement> _pages = new(StringComparer.OrdinalIgnoreCase);
     private DispatcherTimer? _volumeDebounce;
     private HwndSource? _hwndSource;
     private bool _isSeeking;
@@ -57,6 +58,8 @@ public partial class MainWindow : Window
             _hwndSource = null;
             App.Current.Services.Theme.ThemeChanged -= OnThemeChanged;
             App.Current.Services.Settings.Changed -= OnSettingsChanged;
+            _vm.PropertyChanged -= OnViewModelPropertyChanged;
+            _vm.Player.PropertyChanged -= OnPlayerPropertyChanged;
         };
         Loaded += OnLoaded;
         StateChanged += OnWindowStateChanged;
@@ -64,6 +67,7 @@ public partial class MainWindow : Window
         PreviewKeyDown += OnWindowPreviewKeyDown;
 
         _vm.Player.PropertyChanged += OnPlayerPropertyChanged;
+        _vm.PropertyChanged += OnViewModelPropertyChanged;
 
         _volumeDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(170) };
         _volumeDebounce.Tick += OnVolumeDebounceTick;
@@ -73,6 +77,8 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // Show the first page at once. Search, Library and Settings are built on first visit.
+        EnsurePage(_vm.CurrentPage);
         try
         {
             await _vm.InitializeAsync();
@@ -85,6 +91,58 @@ public partial class MainWindow : Window
         SyncSeekSlider();
         SyncVolumeSlider();
         ApplyChromeLayout();
+    }
+
+    // ---------------------------------------------------------------------
+    // Lazy pages: only the visible page exists until the user opens another
+    // ---------------------------------------------------------------------
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is null or "" or nameof(MainViewModel.CurrentPage))
+        {
+            EnsurePage(_vm.CurrentPage);
+        }
+    }
+
+    private void EnsurePage(string? page)
+    {
+        var key = string.IsNullOrWhiteSpace(page) ? "Home" : page;
+        foreach (var pair in _pages)
+        {
+            pair.Value.Visibility = string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        if (_pages.ContainsKey(key)) return;
+
+        FrameworkElement view;
+        try
+        {
+            view = key.ToLowerInvariant() switch
+            {
+                "search" => new SearchView(),
+                "library" => new LibraryView(),
+                "settings" => new SettingsView(),
+                _ => new HomeView()
+            };
+        }
+        catch (Exception ex)
+        {
+            // A broken page must never take the whole shell down.
+            Log.Error($"Could not create the {key} page", ex);
+            view = new TextBlock
+            {
+                Text = "This page could not load. Open another page and try again.",
+                Foreground = TryFindResource("TextSecondaryBrush") as Brush,
+                Margin = new Thickness(28, 24, 28, 24),
+                TextWrapping = TextWrapping.Wrap
+            };
+        }
+        view.Visibility = Visibility.Visible;
+        _pages[key] = view;
+        PageHost.Children.Add(view);
     }
 
     // ---------------------------------------------------------------------
@@ -115,7 +173,7 @@ public partial class MainWindow : Window
 
             // ----- Sidebar: expanded or compact icon rail -----
             var compact = theme.SidebarCompact;
-            SidebarColumn.Width = new GridLength(compact ? 84 : 240);
+            SidebarColumn.Width = new GridLength(compact ? 72 : 236);
             var labels = compact ? Visibility.Collapsed : Visibility.Visible;
             BrandText.Visibility = labels;
             NavOverline.Visibility = labels;
@@ -128,12 +186,12 @@ public partial class MainWindow : Window
             NavDivider.Visibility = labels;
             StyleChip.Visibility = labels;
             DemoBadge.Visibility = compact ? Visibility.Collapsed : (_vm.IsDemoMode ? Visibility.Visible : Visibility.Collapsed);
-            BrandPanel.Margin = compact ? new Thickness(13, 18, 8, 12) : new Thickness(18, 18, 14, 12);
+            BrandPanel.Margin = compact ? new Thickness(18, 20, 8, 14) : new Thickness(20, 20, 12, 14);
             TopBarMotto.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             StyleChipTitle.Text = theme.CurrentPackName;
             StyleChipSubtitle.Text = theme.IsRetro
-                ? "Phosphor deck · try Hyprland Aurora in Settings."
-                : "Mix glass, Linux style and color in Settings.";
+                ? "Phosphor deck · try Hyprland Aurora."
+                : "Change the style in Settings.";
 
             // ----- Player layouts: floating capsule / glass islands / docked bar -----
             var chrome = app.TryFindResource("GlassChromeBrush") as Brush;
@@ -150,7 +208,8 @@ public partial class MainWindow : Window
                 PlayerCapsule.Background = Brushes.Transparent;
                 PlayerCapsule.BorderThickness = new Thickness(0);
                 PlayerCapsule.CornerRadius = new CornerRadius(0);
-                PlayerCapsule.Padding = new Thickness(0, 2, 0, 0);
+                PlayerCapsule.Padding = new Thickness(0, 4, 0, 8);
+                PlayerCapsule.Margin = new Thickness(12, 0, 12, 0);
                 foreach (var zone in new[] { InfoZone, TransportZone, UtilityZone })
                 {
                     zone.Background = chrome;
@@ -167,18 +226,18 @@ public partial class MainWindow : Window
                 PlayerCapsule.BorderThickness = new Thickness(0, 1, 0, 0);
                 PlayerCapsule.BorderBrush = border;
                 PlayerCapsule.CornerRadius = new CornerRadius(0);
-                PlayerCapsule.Margin = new Thickness(-18, 8, -12, -12);
-                PlayerCapsule.Padding = new Thickness(18, 10, 18, 14);
+                PlayerCapsule.Margin = new Thickness(0);
+                PlayerCapsule.Padding = new Thickness(18, 12, 18, 14);
                 ResetZones();
             }
             else
             {
                 PlayerCapsule.Background = chrome;
-                PlayerCapsule.BorderThickness = new Thickness(1);
+                PlayerCapsule.BorderThickness = new Thickness(0, 1, 0, 0);
                 PlayerCapsule.BorderBrush = edge;
-                PlayerCapsule.CornerRadius = paneCorner;
-                PlayerCapsule.Margin = new Thickness(0, 8, 0, 0);
-                PlayerCapsule.Padding = new Thickness(14, 8, 14, 8);
+                PlayerCapsule.CornerRadius = new CornerRadius(0);
+                PlayerCapsule.Margin = new Thickness(0);
+                PlayerCapsule.Padding = new Thickness(18, 10, 18, 10);
                 ResetZones();
             }
 
@@ -204,8 +263,8 @@ public partial class MainWindow : Window
             AuroraLayer.Visibility = theme.ShowAurora ? Visibility.Visible : Visibility.Collapsed;
             AuroraLayer.Opacity = string.Equals(theme.BackgroundStyle, "mesh", StringComparison.OrdinalIgnoreCase) ? 1.0 : 0.86;
             GrainLayer.Opacity = theme.ShowGrain ? (theme.IsRetro ? 0.30 : 0.13) : 0.0;
-            TopBar.CornerRadius = theme.IsRetro ? new CornerRadius(6) : controlCorner;
-            SidebarPane.CornerRadius = theme.IsRetro ? new CornerRadius(6) : paneCorner;
+            TopBar.CornerRadius = new CornerRadius(0);
+            SidebarPane.CornerRadius = new CornerRadius(0);
             TopBarMotto.Text = theme.IsRetro
                 ? "C:\\> goatify --play"
                 : theme.IsQuartz ? "Liquid glass · concentric by design" : "Your music · your glass · your rules";

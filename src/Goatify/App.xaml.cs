@@ -55,8 +55,6 @@ public partial class App : Application
             MainWindow = _mainWindow;
             _mainWindow.Closing += OnMainWindowClosing;
 
-            Services.Widgets.Initialize();
-
             if (!startMinimized)
             {
                 _mainWindow.Show();
@@ -67,6 +65,19 @@ public partial class App : Application
                 Services.Settings.Update(s => s.FirstTrayHintShown = true);
                 Services.Tray.ShowBalloon("Goatify is running", "Use the tray icon or your desktop control wheel to play music.");
             }
+
+            // Desktop widgets are not needed for the first frame. Build them after the shell is shown.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                try
+                {
+                    Services.Widgets.Initialize();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Widgets init failed", ex);
+                }
+            });
         }
         catch (Exception ex)
         {

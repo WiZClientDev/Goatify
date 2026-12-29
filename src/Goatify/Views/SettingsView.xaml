@@ -188,7 +188,7 @@
 
                             <!-- Not connected -->
                             <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource InvBoolToVis}}">
-                                <Grid>
+                                <Grid Visibility="{Binding ShowConnectIntro, Converter={StaticResource BoolToVis}}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
@@ -200,7 +200,7 @@
                                     <StackPanel Grid.Column="1" Margin="14,0,0,0">
                                         <TextBlock Text="Goatify has its own music engine." Style="{StaticResource H2TextStyle}" FontSize="19"/>
                                         <TextBlock Style="{StaticResource BodySecondaryTextStyle}" Margin="0,5,0,0" TextWrapping="Wrap" LineHeight="20"
-                                                   Text="Log in with Spotify and play without opening the Spotify app. You need Spotify Premium and a free Spotify developer app (Client ID) — a one-time setup."/>
+                                                   Text="Connect your Spotify account once and play inside Goatify. No developer app and no Spotify desktop app are needed. You only need Spotify Premium."/>
                                         <WrapPanel Margin="0,10,0,0">
                                             <Border Style="{StaticResource PillBadgeStyle}" Background="{DynamicResource SuccessSoftBrush}" Margin="0,0,6,6">
                                                 <TextBlock Text="Own audio engine" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
@@ -215,87 +215,40 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <Border Style="{StaticResource SoftCardStyle}" Padding="18" Margin="0,16,0,0">
-                                    <StackPanel>
-                                        <!-- Step 1 -->
-                                        <Grid Margin="0,0,0,14">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
-                                                <TextBlock Text="1" Style="{StaticResource StepNumberStyle}"/>
+                                <!-- Pairing in progress -->
+                                <Border Style="{StaticResource SoftCardStyle}" Padding="20" Margin="0,16,0,0"
+                                        Visibility="{Binding IsPairing, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="Step 1 · Enter this code on spotify.com/pair" Style="{StaticResource BodyTextStyle}"/>
+                                            <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                                    BorderThickness="1" CornerRadius="12" Padding="18,10" Margin="0,10,0,0" HorizontalAlignment="Left">
+                                                <TextBlock Text="{Binding PairingCodeDisplay}" FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                                                           FontSize="32" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                             </Border>
-                                            <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                                <TextBlock Text="Create a free app in the Spotify Developer Dashboard." Style="{StaticResource BodyTextStyle}"/>
-                                                <TextBlock Text="Any name works. You only need its Client ID." Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"/>
-                                                <Button Content="Open developer dashboard" Style="{StaticResource SecondaryButtonStyle}" Height="34"
-                                                        Padding="14,0" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding OpenDashboardCommand}"/>
+                                            <TextBlock Text="Step 2 · Approve Goatify on Spotify. This page updates on its own."
+                                                       Style="{StaticResource CaptionTextStyle}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                                <Button Content="Open spotify.com/pair" Style="{StaticResource PrimaryButtonStyle}" MinWidth="180"
+                                                        Command="{Binding OpenPairingCommand}"/>
+                                                <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" MinWidth="90" Margin="10,0,0,0"
+                                                        Command="{Binding CancelPairingCommand}"/>
                                             </StackPanel>
-                                        </Grid>
-
-                                        <!-- Step 2 -->
-                                        <Grid Margin="0,0,0,14">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
-                                                <TextBlock Text="2" Style="{StaticResource StepNumberStyle}"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                                <TextBlock Text="Add this exact Redirect URI in the app's settings." Style="{StaticResource BodyTextStyle}"/>
-                                                <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                                        BorderThickness="1" CornerRadius="10" Padding="12,6" Margin="0,8,0,0">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="{Binding RedirectUri}" FontFamily="Cascadia Mono, Consolas, Segoe UI"
-                                                                   FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"
-                                                                   TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
-                                                        <Button Grid.Column="1" Content="{Binding CopyRedirectLabel}" Style="{StaticResource SecondaryButtonStyle}"
-                                                                Height="30" MinWidth="64" Padding="12,0" FontSize="12" Command="{Binding CopyRedirectCommand}"/>
-                                                    </Grid>
-                                                </Border>
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <!-- Step 3 -->
-                                        <Grid Margin="0,0,0,4">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
-                                                <TextBlock Text="3" Style="{StaticResource StepNumberStyle}"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                                <TextBlock Text="Paste the app's Client ID, press Connect and approve in your browser." Style="{StaticResource BodyTextStyle}"/>
-                                                <Grid Margin="0,8,0,0" MaxWidth="440" HorizontalAlignment="Left">
-                                                    <TextBox Text="{Binding ClientIdInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                             Style="{StaticResource InputTextBoxStyle}" MaxLength="64" Width="420"
-                                                             IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}">
-                                                        <TextBox.InputBindings>
-                                                            <KeyBinding Key="Enter" Command="{Binding ConnectCommand}"/>
-                                                        </TextBox.InputBindings>
-                                                    </TextBox>
-                                                    <TextBlock Text="Paste your Client ID here" IsHitTestVisible="False"
-                                                               Foreground="{DynamicResource TextTertiaryBrush}" FontSize="14"
-                                                               Margin="15,0,0,0" VerticalAlignment="Center"
-                                                               Visibility="{Binding ClientIdInput, Converter={StaticResource InvNullToVis}}"/>
-                                                </Grid>
-                                                <TextBlock Text="The Client ID stays on this PC. Goatify never asks for your Spotify password." Style="{StaticResource CaptionTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </StackPanel>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="22"
+                                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="18,2,0,0"/>
+                                    </Grid>
                                 </Border>
 
-                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0"
+                                            Visibility="{Binding ShowConnectIntro, Converter={StaticResource BoolToVis}}">
                                     <Button Content="{Binding ConnectButtonText}" Style="{StaticResource PrimaryButtonStyle}"
-                                            MinWidth="164" Command="{Binding ConnectCommand}" IsEnabled="{Binding CanConnect}"/>
-                                    <TextBlock Text="Playback inside Goatify needs Spotify Premium. Free accounts can sign in to browse and search."
+                                            MinWidth="190" Command="{Binding ConnectCommand}" IsEnabled="{Binding CanConnect}"/>
+                                    <TextBlock Text="Goatify shows a short code. Enter it on spotify.com/pair and you are done. Goatify never asks for your Spotify password."
                                                Style="{StaticResource CaptionTextStyle}" Margin="14,0,0,0" VerticalAlignment="Center"
                                                MaxWidth="480" TextWrapping="Wrap" LineHeight="16"/>
                                 </StackPanel>
@@ -347,37 +300,7 @@
                                     </Grid>
                                 </Border>
 
-                                <Border Background="{DynamicResource SurfaceElevatedBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                        BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,12,0,0">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Margin="0,0,14,0">
-                                            <TextBlock Text="CONNECTED APP" Style="{StaticResource OverlineTextStyle}"/>
-                                            <TextBlock Text="{Binding ClientIdDisplay}" Foreground="{DynamicResource TextPrimaryBrush}"
-                                                       FontSize="13" FontFamily="Cascadia Mono, Consolas, Segoe UI" Margin="0,4,0,0"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Margin="14,0,0,0">
-                                            <TextBlock Text="REDIRECT URI" Style="{StaticResource OverlineTextStyle}"/>
-                                            <Grid Margin="0,5,0,0">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding RedirectUri}" Foreground="{DynamicResource TextPrimaryBrush}"
-                                                           FontSize="12.5" FontFamily="Cascadia Mono, Consolas, Segoe UI" VerticalAlignment="Center"
-                                                           TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                                                <Button Grid.Column="1" Content="{Binding CopyRedirectLabel}" Style="{StaticResource SecondaryButtonStyle}"
-                                                        Height="28" MinWidth="58" Padding="10,0" FontSize="11.5" Command="{Binding CopyRedirectCommand}"/>
-                                            </Grid>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <Border Background="{DynamicResource SurfaceElevatedBrush}" CornerRadius="12" Padding="12,10" Margin="0,12,0,0"
+                                <Border Background="{DynamicResource SurfaceElevatedBrush}" CornerRadius="12" Padding="12,10" Margin="0,18,0,0"
                                         Visibility="{Binding ShowFreeTierNote, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="Spotify Premium is required to stream inside Goatify. Free accounts can sign in to browse and search."
                                                Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap"/>

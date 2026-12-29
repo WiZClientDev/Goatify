@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Goatify.Infrastructure;
 using Goatify.Models;
 using Goatify.Services;
+using Goatify.Services.Spotify;
 
 namespace Goatify.ViewModels;
 
@@ -141,14 +142,14 @@ public sealed class ChoiceOption : ObservableObject
 /// <summary>Backs the Settings screen: login, style packs, mix-and-match material, wheel, engine and behaviour.</summary>
 public sealed class SettingsViewModel : ObservableObject, IDisposable
 {
-    private const string DashboardUrl = "https://developer.spotify.com/dashboard";
-
     private readonly AppServices _services;
     private readonly SettingsService _settings;
     private readonly SemaphoreSlim _profileGate = new(1, 1);
     private readonly DispatcherTimer _memoryTimer;
 
-    private string _clientIdInput;
+    private bool _isPairing;
+    private string _pairingCode = "";
+    private string _pairingUrl = "https://spotify.com/pair";
     private string _customAccentHex = "";
     private string _customSecondaryHex = "";
     private string _accentError = "";
@@ -159,8 +160,6 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private bool _isConnected;
     private UserProfile? _profile;
     private string _memoryUsageText = "";
-    private bool _redirectCopied;
-    private int _copyGeneration;
     private bool _disposed;
 
     public SettingsViewModel(AppServices services)
@@ -168,7 +167,6 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _settings = services.Settings;
 
-        _clientIdInput = _settings.Settings.SpotifyClientId ?? "";
         _isConnected = services.IsDemoMode || services.Auth.IsAuthenticated;
         if (services.IsDemoMode) _profile = DemoData.Profile;
 
@@ -197,8 +195,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
         ConnectCommand = new AsyncRelayCommand(ConnectAsync, () => CanConnect);
         DisconnectCommand = new AsyncRelayCommand(DisconnectAsync, () => CanDisconnect);
-        CopyRedirectCommand = new RelayCommand(CopyRedirect);
-        OpenDashboardCommand = new RelayCommand(OpenDashboard);
+        OpenPairingCommand = new RelayCommand(OpenPairing);
+        CancelPairingCommand = new RelayCommand(CancelPairing);
         SelectStylePackCommand = new RelayCommand<string>(SelectStylePack);
         PresetAccentCommand = new RelayCommand<string>(PresetAccent);
         PresetSecondaryAccentCommand = new RelayCommand<string>(PresetSecondaryAccent);
@@ -213,6 +211,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
         _settings.Changed += OnSettingsChanged;
         _services.Auth.AuthStateChanged += OnAuthStateChanged;
+        _services.Auth.PairingStarted += OnPairingStarted;
 
         UpdateDerivedFromSettings();
     }
@@ -234,8 +233,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     public AsyncRelayCommand ConnectCommand { get; }
     public AsyncRelayCommand DisconnectCommand { get; }
-    public RelayCommand CopyRedirectCommand { get; }
-    public RelayCommand OpenDashboardCommand { get; }
+    public RelayCommand OpenPairingCommand { get; }
+    public RelayCommand CancelPairingCommand { get; }
     public RelayCommand<string> SelectStylePackCommand { get; }
     public RelayCommand<string> PresetAccentCommand { get; }
     public RelayCommand<string> PresetSecondaryAccentCommand { get; }
@@ -250,33 +249,45 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     // ------------------------------------------------------------------
 
     public bool IsDemoMode => _services.IsDemoMode;
-    public string RedirectUri => _services.Auth.RedirectUri;
-    public string AboutVersionText => "Goatify 2.0.0";
+    public string AboutVersionText => "Goatify 2.1.0";
 
     // ------------------------------------------------------------------
     // Spotify account
     // ------------------------------------------------------------------
 
-    public string ClientIdInput
+    /// <summary>True while a pairing code is active and Spotify waits for approval.</summary>
+    public bool IsPairing
     {
-        get => _clientIdInput;
-        set
+        get => _isPairing;
+        private set
         {
-            if (SetProperty(ref _clientIdInput, value ?? "")) OnPropertyChanged(nameof(ClientIdDisplay));
+            if (SetProperty(ref _isPairing, value)) OnPropertyChanged(nameof(ShowConnectIntro));
         }
     }
 
-    public string ClientIdDisplay
+    public bool ShowConnectIntro => !_isPairing;
+
+    public string PairingCode
+    {
+        get => _pairingCode;
+        private set
+        {
+            if (SetProperty(ref _pairingCode, value ?? "")) OnPropertyChanged(nameof(PairingCodeDisplay));
+        }
+    }
+
+    /// <summary>The code in a readable shape, for example "ABCD-EFGH" when it is long enough.</summary>
+    public string PairingCodeDisplay
     {
         get
         {
-            if (IsDemoMode) return "Demo preview · no real Spotify app connected";
-            var id = _settings.Settings.SpotifyClientId;
-            if (string.IsNullOrWhiteSpace(id)) return "Not configured yet";
-            id = id.Trim();
-            return id.Length <= 10 ? id : $"{id[..4]}••••••{id[^4..]}";
+            var code = (_pairingCode ?? "").Trim();
+            if (code.Length >= 6 && !code.Contains('-')) return code[..(code.Length / 2)] + "-" + code[(code.Length / 2)..];
+            return code;
         }
     }
+
+    public string PairingUrl => _pairingUrl;
 
     public bool IsConnected
     {
@@ -316,7 +327,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         : IsPremium
             ? (IsDemoMode ? "Premium · Demo" : "Premium")
             : string.IsNullOrWhiteSpace(Profile.Product) ? "Spotify account" : "Free account";
-    public string AccountSourceText => IsDemoMode ? "Demo preview account" : "Connected · built-in engine ready";
+    public string AccountSourceText => IsDemoMode ? "Demo preview account" : "Connected · playback ready";
     public bool HasCountry => !string.IsNullOrWhiteSpace(Profile?.Country);
     public string CountryText => HasCountry ? $"Account region · {Profile!.Country}" : "";
     public bool ShowFreeTierNote => IsConnected && !IsPremium && !IsDemoMode;
@@ -336,11 +347,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     public bool IsDisconnecting => _isDisconnecting;
     public bool IsBusy => _isConnecting || _isDisconnecting;
-    public string ConnectButtonText => _isConnecting ? "Waiting for browser…" : "Connect Spotify";
+    public string ConnectButtonText => _isConnecting ? "Waiting for you…" : "Connect with Spotify";
     public bool CanConnect => !IsBusy && !IsDemoMode;
     public bool CanDisconnect => IsConnected && !IsBusy && !IsDemoMode;
-
-    public string CopyRedirectLabel => _redirectCopied ? "Copied" : "Copy";
 
     public async Task OnViewLoadedAsync()
     {
@@ -372,40 +381,42 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
         await RefreshConnectionStateAsync();
 
-        if (string.IsNullOrWhiteSpace(_clientIdInput))
+        // Returning to Settings while a code is still waiting shows it again.
+        var pairing = _services.Auth.Pairing;
+        if (pairing != null && !IsConnected)
         {
-            var saved = _services.Auth.ClientId ?? _settings.Settings.SpotifyClientId ?? "";
-            if (!string.IsNullOrWhiteSpace(saved))
-            {
-                _clientIdInput = saved;
-                OnPropertyChanged(nameof(ClientIdInput));
-            }
+            ApplyPairing(pairing);
         }
+    }
+
+    private void ApplyPairing(SpotifyPairingInfo info)
+    {
+        _pairingUrl = string.IsNullOrWhiteSpace(info.VerificationUrl) ? "https://spotify.com/pair" : info.VerificationUrl;
+        PairingCode = info.Code;
+        IsPairing = true;
+        OnPropertyChanged(nameof(PairingUrl));
+    }
+
+    private void OnPairingStarted(object? sender, SpotifyPairingInfo info)
+    {
+        RunOnUi(() =>
+        {
+            if (_disposed) return;
+            ApplyPairing(info);
+            SetStatus("Enter the code on spotify.com/pair to finish. This page updates on its own.", false);
+        });
     }
 
     private async Task ConnectAsync()
     {
         if (IsBusy || IsDemoMode) return;
 
-        var id = (ClientIdInput ?? "").Trim();
-        if (id.Length == 0)
-        {
-            SetStatus("Enter your Spotify Client ID first. Step 1 shows how to get one for free.", true);
-            return;
-        }
-
         IsConnecting = true;
-        SetStatus("Waiting for you to approve Goatify in your browser…", false);
+        PairingCode = "";
+        IsPairing = false;
+        SetStatus("Starting Spotify sign-in…", false);
         try
         {
-            await _services.Auth.ConfigureClientIdAsync(id);
-            if (!string.IsNullOrWhiteSpace(_services.Auth.LastError))
-            {
-                SetStatus(_services.Auth.LastError!, true);
-                return;
-            }
-
-            ClientIdInput = _services.Auth.ClientId ?? id;
             var ok = await _services.Auth.ConnectAsync();
             if (!ok)
             {
@@ -416,7 +427,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             await RefreshConnectionStateAsync();
             if (IsConnected)
             {
-                SetStatus("Spotify is connected. Goatify can now search your library and stream through its built-in engine.", false);
+                SetStatus("Spotify is connected. Goatify can now play your music with its built-in engine.", false);
             }
             else
             {
@@ -431,7 +442,28 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         finally
         {
             IsConnecting = false;
+            IsPairing = false;
+            PairingCode = "";
         }
+    }
+
+    private void OpenPairing()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(_pairingUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Could not open the Spotify pairing page", ex);
+            SetStatus("Could not open your browser. Visit spotify.com/pair and enter the code shown above.", true);
+        }
+    }
+
+    private void CancelPairing()
+    {
+        _services.Auth.CancelConnect();
+        SetStatus("Spotify sign-in was canceled.", false);
     }
 
     private async Task DisconnectAsync()
@@ -533,7 +565,6 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasCountry));
         OnPropertyChanged(nameof(CountryText));
         OnPropertyChanged(nameof(ShowFreeTierNote));
-        OnPropertyChanged(nameof(ClientIdDisplay));
         OnPropertyChanged(nameof(CanDisconnect));
         RaiseBusyProperties();
     }
@@ -546,54 +577,6 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanConnect));
         OnPropertyChanged(nameof(CanDisconnect));
         CommandManager.InvalidateRequerySuggested();
-    }
-
-    private void CopyRedirect()
-    {
-        try
-        {
-            Clipboard.SetText(RedirectUri);
-            _redirectCopied = true;
-            var generation = ++_copyGeneration;
-            OnPropertyChanged(nameof(CopyRedirectLabel));
-            _ = ResetCopyLabelAsync(generation);
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("Could not copy redirect URI to the clipboard", ex);
-            SetStatus("Could not copy to the clipboard. Select the URI and press Ctrl+C.", true);
-        }
-    }
-
-    private async Task ResetCopyLabelAsync(int generation)
-    {
-        try
-        {
-            await Task.Delay(1800);
-        }
-        catch
-        {
-            // Ignore cancellation.
-        }
-        RunOnUi(() =>
-        {
-            if (_disposed || generation != _copyGeneration) return;
-            _redirectCopied = false;
-            OnPropertyChanged(nameof(CopyRedirectLabel));
-        });
-    }
-
-    private void OpenDashboard()
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(DashboardUrl) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("Could not open the Spotify developer dashboard", ex);
-            SetStatus("Could not open your browser. Visit developer.spotify.com/dashboard manually.", true);
-        }
     }
 
     private void OpenFolder(string path)
@@ -1148,5 +1131,6 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         _memoryTimer.Stop();
         _settings.Changed -= OnSettingsChanged;
         _services.Auth.AuthStateChanged -= OnAuthStateChanged;
+        _services.Auth.PairingStarted -= OnPairingStarted;
     }
 }

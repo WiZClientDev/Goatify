@@ -3,7 +3,12 @@ namespace Goatify.Models;
 /// <summary>User preferences saved to %LOCALAPPDATA%\Goatify\settings.json.</summary>
 public sealed class AppSettings
 {
-    public string? SpotifyClientId { get; set; }
+    /// <summary>Default Connect device name, unique per PC so two Goatify installs never collide.</summary>
+    public static string DefaultDeviceName()
+    {
+        var pc = Environment.MachineName;
+        return string.IsNullOrWhiteSpace(pc) ? "Goatify" : $"Goatify – {pc.Trim()}";
+    }
 
     // Appearance — style pack plus independent mix-and-match axes
     public string StylePack { get; set; } = "breeze";            // breeze | adwaita | hyprland | quartz | retro
@@ -42,7 +47,7 @@ public sealed class AppSettings
     // Embedded playback engine
     public int AudioQualityKbps { get; set; } = 160;             // 96 | 160 | 320
     public bool AudioNormalization { get; set; } = true;
-    public string EngineDeviceName { get; set; } = "Goatify";
+    public string EngineDeviceName { get; set; } = DefaultDeviceName();
     public bool KeepEngineRunning { get; set; } = true;
 
     // Behaviour

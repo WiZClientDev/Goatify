@@ -89,7 +89,7 @@ public sealed class PcmAudioOutput : IDisposable
         ArgumentNullException.ThrowIfNull(pcm);
         lock (_gate)
         {
-            if (_thread is { IsAlive: true }) return true;
+            if (_thread is { IsAlive: true } && !_stop) return true;
             _stop = false;
             Interlocked.Exchange(ref _cleanedUp, 0);
             if (!OpenDevice()) return false;

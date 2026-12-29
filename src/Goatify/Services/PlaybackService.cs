@@ -42,6 +42,7 @@ public sealed class PlaybackService : IDisposable
     private bool _useExternalDevice;
     private string? _externalDeviceId;
     private DateTime _nextEngineRetryUtc = DateTime.MinValue;
+    private TimeSpan _engineRetryDelay = TimeSpan.FromSeconds(10);
 
     // Demo mode state
     private NowPlaying _demoState = new();
@@ -102,7 +103,7 @@ public sealed class PlaybackService : IDisposable
 
         if (_auth.IsAuthenticated)
         {
-            _nextEngineRetryUtc = DateTime.UtcNow.AddSeconds(20);
+            _nextEngineRetryUtc = DateTime.MinValue;
             _ = StartEngineAfterLoginAsync(_cts.Token);
         }
 
@@ -123,30 +124,35 @@ public sealed class PlaybackService : IDisposable
         try
         {
             if (_disposed || !_auth.IsAuthenticated) return null;
-            if (_engine.IsRunning && _engine.DeviceId != null) return _engine.DeviceId;
+            if (_engine.IsRunning && _engine.DeviceId != null)
+            {
+                ResetEngineBackoff();
+                return _engine.DeviceId;
+            }
 
             if (!_engine.IsRunning)
             {
                 var started = await _engine.StartAsync(ct).ConfigureAwait(false);
                 if (!started)
                 {
-                    _nextEngineRetryUtc = DateTime.UtcNow.AddSeconds(20);
+                    ScheduleEngineRetry();
                     return null;
                 }
             }
 
-            var id = await _engine.EnsureDeviceAsync(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
-            if (id == null && rotateOnTimeout && (_engine.IsRunning || _engine.HasCachedCredentials))
+            var id = await _engine.EnsureDeviceAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            if (id == null && rotateOnTimeout && _engine.IsRunning)
             {
-                // Cached reusable credentials can go stale (password change, revoked app, account switch).
+                // The engine is up but its Connect device did not appear. Restart once with fresh credentials.
                 var restarted = await _engine.RestartWithFreshTokenAsync(ct).ConfigureAwait(false);
                 if (restarted)
                 {
-                    id = await _engine.EnsureDeviceAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                    id = await _engine.EnsureDeviceAsync(TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
                 }
             }
 
-            if (id == null) _nextEngineRetryUtc = DateTime.UtcNow.AddSeconds(20);
+            if (id == null) ScheduleEngineRetry();
+            else ResetEngineBackoff();
             return id;
         }
         catch (OperationCanceledException)
@@ -264,7 +270,28 @@ public sealed class PlaybackService : IDisposable
     private void OnEngineStatusChanged(object? sender, EventArgs e)
     {
         if (_disposed || _demoMode || !_auth.IsAuthenticated) return;
-        if (_engine.DeviceId != null && _engine.IsRunning) ScheduleRefresh(120);
+        if (_engine.DeviceId != null && _engine.IsRunning)
+        {
+            ResetEngineBackoff();
+            ScheduleRefresh(120);
+        }
+        else if (!_engine.IsRunning && _nextEngineRetryUtc == DateTime.MinValue)
+        {
+            // The engine stopped unexpectedly: try again soon instead of waiting for the next login.
+            _nextEngineRetryUtc = DateTime.UtcNow.AddSeconds(5);
+        }
+    }
+
+    private void ResetEngineBackoff()
+    {
+        _engineRetryDelay = TimeSpan.FromSeconds(10);
+        _nextEngineRetryUtc = DateTime.MinValue;
+    }
+
+    private void ScheduleEngineRetry()
+    {
+        _nextEngineRetryUtc = DateTime.UtcNow + _engineRetryDelay;
+        _engineRetryDelay = TimeSpan.FromSeconds(Math.Min(180, _engineRetryDelay.TotalSeconds * 2));
     }
 
     // ---------------------------------------------------------------------
@@ -427,10 +454,12 @@ public sealed class PlaybackService : IDisposable
                 await Task.Delay(delayMs, ct).ConfigureAwait(false);
 
                 var needsEngine = !_engine.IsRunning || _engine.DeviceId == null;
-                if (_auth.IsAuthenticated && needsEngine && !_engine.LastStartFailed &&
-                    DateTime.UtcNow >= _nextEngineRetryUtc)
+                // After a hard credential rejection, wait for the user to reconnect instead of retrying.
+                if (_auth.IsAuthenticated && needsEngine && !_engine.AuthRejected &&
+                    DateTime.UtcNow >= _nextEngineRetryUtc && _engineOps.CurrentCount > 0)
                 {
-                    _nextEngineRetryUtc = DateTime.UtcNow.AddSeconds(20);
+                    // Guard against overlapping starts; StartEngineAfterLoginAsync sets the real delay.
+                    _nextEngineRetryUtc = DateTime.UtcNow.AddSeconds(15);
                     _ = StartEngineAfterLoginAsync(ct);
                 }
 
@@ -458,7 +487,7 @@ public sealed class PlaybackService : IDisposable
 
             if (_auth.IsAuthenticated)
             {
-                _nextEngineRetryUtc = DateTime.UtcNow.AddSeconds(20);
+                ResetEngineBackoff();
                 _ = HandleConnectedAsync();
             }
             else
@@ -974,11 +1003,13 @@ public sealed class PlaybackService : IDisposable
         var offset = playable.FindIndex(t => ReferenceEquals(t, selected) ||
                     (!string.IsNullOrEmpty(selected.Id) && t.Id == selected.Id && t.Uri == selected.Uri));
         if (offset < 0) offset = 0;
-        var uris = playable.Take(100).Select(t => t.Uri).ToList();
-        if (offset >= uris.Count) offset = 0;
+
+        // One play request takes at most 100 URIs. Start the window at the chosen song so
+        // every list length works (large Liked Songs collections included).
+        var uris = playable.Skip(offset).Take(100).Select(t => t.Uri).ToList();
 
         await StartOnEngineAsync(
-            id => _api.PlayAsync(uris: uris, offset: offset, deviceId: id, ct: _cts.Token),
+            id => _api.PlayAsync(uris: uris, offset: 0, deviceId: id, ct: _cts.Token),
             "Could not play that track.");
     }
 

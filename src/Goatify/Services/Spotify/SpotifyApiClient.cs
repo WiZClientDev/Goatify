@@ -236,73 +236,134 @@ public sealed class SpotifyApiClient
         return result;
     }
 
-    public async Task<List<Track>> GetPlaylistTracksAsync(string playlistId, CancellationToken ct = default)
+    /// <summary>One page of a playlist's tracks (100 per page).</summary>
+    public async Task<PagedResult<Track>> GetPlaylistTracksPageAsync(string playlistId, int offset = 0, int limit = 100, CancellationToken ct = default)
     {
-        var result = new List<Track>();
-        if (string.IsNullOrWhiteSpace(playlistId)) return result;
+        if (string.IsNullOrWhiteSpace(playlistId)) return new PagedResult<Track>();
+        offset = Math.Max(0, offset);
+        limit = Math.Clamp(limit, 1, 100);
         var id = Uri.EscapeDataString(playlistId.Trim());
 
         JsonDocument? document;
         try
         {
             document = await SendAsync(
-                HttpMethod.Get, $"playlists/{id}/items?limit=100&offset=0", null, ct).ConfigureAwait(false);
+                HttpMethod.Get, $"playlists/{id}/items?limit={limit}&offset={offset}", null, ct).ConfigureAwait(false);
         }
         catch (SpotifyApiException ex) when (ex.StatusCode == 404)
         {
             // Older apps and cached docs still use /tracks.
             document = await SendAsync(
-                HttpMethod.Get, $"playlists/{id}/tracks?limit=100&offset=0", null, ct).ConfigureAwait(false);
+                HttpMethod.Get, $"playlists/{id}/tracks?limit={limit}&offset={offset}", null, ct).ConfigureAwait(false);
         }
 
         using (document)
         {
-            if (document == null) return result;
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("items", out var items) ||
-                items.ValueKind != JsonValueKind.Array)
-            {
-                return result;
-            }
-
-            foreach (var entry in items.EnumerateArray())
-            {
-                if (entry.ValueKind != JsonValueKind.Object) continue;
-                var item = GetObjectProperty(entry, "item") ?? GetObjectProperty(entry, "track");
-                if (item == null) continue;
-                var track = ParseTrack(item.Value);
-                if (track != null) result.Add(track);
-            }
+            return ParseTrackPage(document, offset);
         }
-        return result;
     }
 
-    public async Task<List<Track>> GetSavedTracksAsync(int limit = 50, CancellationToken ct = default)
+    /// <summary>Loads every page of a playlist's tracks.</summary>
+    public async Task<List<Track>> GetPlaylistTracksAsync(string playlistId, CancellationToken ct = default)
+    {
+        var all = new List<Track>();
+        var offset = 0;
+        for (var guard = 0; guard < 60; guard++)
+        {
+            var page = await GetPlaylistTracksPageAsync(playlistId, offset, 100, ct).ConfigureAwait(false);
+            all.AddRange(page.Items);
+            if (!page.HasMore || page.NextOffset <= offset || page.Items.Count == 0) break;
+            offset = page.NextOffset;
+        }
+        return all;
+    }
+
+    /// <summary>One page of Liked Songs (50 per page), including total count and the next offset.</summary>
+    public async Task<PagedResult<Track>> GetSavedTracksPageAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
     {
         limit = Math.Clamp(limit, 1, 50);
-        var result = new List<Track>();
+        offset = Math.Max(0, offset);
         using var document = await SendAsync(
-            HttpMethod.Get, $"me/tracks?limit={limit}", null, ct).ConfigureAwait(false);
-        if (document == null) return result;
+            HttpMethod.Get, $"me/tracks?limit={limit}&offset={offset}", null, ct).ConfigureAwait(false);
+        return ParseTrackPage(document, offset);
+    }
 
+    /// <summary>Loads the first page of Liked Songs.</summary>
+    public async Task<List<Track>> GetSavedTracksAsync(int limit = 50, CancellationToken ct = default)
+    {
+        var page = await GetSavedTracksPageAsync(0, limit, ct).ConfigureAwait(false);
+        return page.Items;
+    }
+
+    /// <summary>One page of the user's playlists (50 per page).</summary>
+    public async Task<PagedResult<PlaylistSummary>> GetPlaylistsPageAsync(int offset = 0, int limit = 50, CancellationToken ct = default)
+    {
+        limit = Math.Clamp(limit, 1, 50);
+        offset = Math.Max(0, offset);
+        var items = new List<PlaylistSummary>();
+        using var document = await SendAsync(
+            HttpMethod.Get, $"me/playlists?limit={limit}&offset={offset}", null, ct).ConfigureAwait(false);
+        if (document == null) return new PagedResult<PlaylistSummary>();
+
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("items", out var array) ||
+            array.ValueKind != JsonValueKind.Array)
+        {
+            return new PagedResult<PlaylistSummary>();
+        }
+
+        var rawCount = 0;
+        foreach (var item in array.EnumerateArray())
+        {
+            rawCount++;
+            var playlist = ParsePlaylist(item);
+            if (playlist != null) items.Add(playlist);
+        }
+
+        var total = GetInt(root, "total");
+        var next = GetString(root, "next");
+        return new PagedResult<PlaylistSummary>
+        {
+            Items = items,
+            Total = total,
+            NextOffset = offset + rawCount,
+            HasMore = rawCount > 0 && (next.Length > 0 || (total > 0 && offset + rawCount < total))
+        };
+    }
+
+    private static PagedResult<Track> ParseTrackPage(JsonDocument? document, int offset)
+    {
+        if (document == null) return new PagedResult<Track>();
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("items", out var items) ||
             items.ValueKind != JsonValueKind.Array)
         {
-            return result;
+            return new PagedResult<Track>();
         }
 
+        var list = new List<Track>();
+        var rawCount = 0;
         foreach (var entry in items.EnumerateArray())
         {
+            rawCount++;
             if (entry.ValueKind != JsonValueKind.Object) continue;
             var item = GetObjectProperty(entry, "track") ?? GetObjectProperty(entry, "item");
             if (item == null) continue;
             var track = ParseTrack(item.Value);
-            if (track != null) result.Add(track);
+            if (track != null) list.Add(track);
         }
-        return result;
+
+        var total = GetInt(root, "total");
+        var next = GetString(root, "next");
+        return new PagedResult<Track>
+        {
+            Items = list,
+            Total = total,
+            NextOffset = offset + rawCount,
+            HasMore = rawCount > 0 && (next.Length > 0 || (total > 0 && offset + rawCount < total))
+        };
     }
 
     public async Task<bool> IsTrackSavedAsync(string trackId, CancellationToken ct = default)

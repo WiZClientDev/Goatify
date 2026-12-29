@@ -44,6 +44,10 @@ public sealed class MainViewModel : ObservableObject
     private List<Track> _savedTracks = new();
     private List<DeviceInfo> _devices = new();
     private List<Track> _playlistTracks = new();
+    private List<PlaylistSummary> _homePlaylists = new();
+    private bool _isSavedTracksLoading;
+    private int _savedTracksTotal;
+    private int _playlistLoadVersion;
 
     private string _searchQuery = "";
     private SearchResults _searchResults = new();
@@ -90,6 +94,8 @@ public sealed class MainViewModel : ObservableObject
         PlaySearchTrackCommand = new AsyncRelayCommand<Track>(t => PlayFromListAsync(SearchResults.Tracks, t));
         PlaySavedTrackCommand = new AsyncRelayCommand<Track>(t => PlayFromListAsync(SavedTracks, t));
         PlayPlaylistTrackCommand = new AsyncRelayCommand<Track>(t => PlayFromListAsync(PlaylistTracks, t));
+        PlayLikedCommand = new AsyncRelayCommand(PlayLikedAsync);
+        ShuffleLikedCommand = new AsyncRelayCommand(ShuffleLikedAsync);
 
         PlayPlaylistCommand = new AsyncRelayCommand<PlaylistSummary>(PlayPlaylistAsync);
         OpenPlaylistCommand = new AsyncRelayCommand<PlaylistSummary>(OpenPlaylistAsync);
@@ -318,9 +324,23 @@ public sealed class MainViewModel : ObservableObject
         private set
         {
             _playlists = value ?? new List<PlaylistSummary>();
+            _homePlaylists = _playlists.Take(12).ToList();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(HomePlaylists));
             RaiseHomeFlags();
             RaiseLibraryFlags();
+        }
+    }
+
+    /// <summary>The first 12 playlists for the Home page (the Library shows all of them).</summary>
+    public List<PlaylistSummary> HomePlaylists
+    {
+        get => _homePlaylists;
+        private set
+        {
+            _homePlaylists = value ?? new List<PlaylistSummary>();
+            OnPropertyChanged();
+            RaiseHomeFlags();
         }
     }
 
@@ -331,7 +351,33 @@ public sealed class MainViewModel : ObservableObject
         {
             _savedTracks = value ?? new List<Track>();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SavedTracksCountText));
             RaiseLibraryFlags();
+        }
+    }
+
+    /// <summary>True while more Liked Songs pages are loading in the background.</summary>
+    public bool IsSavedTracksLoading
+    {
+        get => _isSavedTracksLoading;
+        private set
+        {
+            if (_isSavedTracksLoading == value) return;
+            _isSavedTracksLoading = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SavedTracksCountText));
+        }
+    }
+
+    public string SavedTracksCountText
+    {
+        get
+        {
+            var count = _savedTracks.Count;
+            var noun = count == 1 ? "song" : "songs";
+            if (_isSavedTracksLoading && _savedTracksTotal > count)
+                return $"{count} of {_savedTracksTotal} {noun} · loading more…";
+            return $"{count} {noun}";
         }
     }
 
@@ -467,6 +513,7 @@ public sealed class MainViewModel : ObservableObject
         if (_selectedPlaylist != null)
         {
             _selectedPlaylist = null;
+            _playlistLoadVersion++;
             OnPropertyChanged(nameof(SelectedPlaylist));
             PlaylistTracks = new List<Track>();
             IsPlaylistLoading = false;
@@ -503,35 +550,50 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task LoadPlaylistTracksAsync(PlaylistSummary playlist)
     {
+        var version = ++_playlistLoadVersion;
         IsPlaylistLoading = true;
         try
         {
-            List<Track> tracks;
             if (IsDemoMode)
             {
-                tracks = DemoData.GetPlaylistTracks(playlist);
-            }
-            else
-            {
-                tracks = await _services.Spotify.GetPlaylistTracksAsync(playlist.Id) ?? new List<Track>();
+                PlaylistTracks = DemoData.GetPlaylistTracks(playlist);
+                return;
             }
 
-            if (_selectedPlaylist?.Id == playlist.Id)
+            // First page appears at once; the rest loads in the background so long playlists open fast.
+            var first = await _services.Spotify.GetPlaylistTracksPageAsync(playlist.Id, 0, 100);
+            if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
+            PlaylistTracks = first.Items;
+            IsPlaylistLoading = false;
+
+            var next = first.HasMore ? first.NextOffset : -1;
+            for (var guard = 0; guard < 60 && next > 0; guard++)
             {
-                PlaylistTracks = tracks;
+                if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
+                var page = await _services.Spotify.GetPlaylistTracksPageAsync(playlist.Id, next, 100);
+                if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
+                if (page.Items.Count == 0) break;
+                var merged = new List<Track>(_playlistTracks.Count + page.Items.Count);
+                merged.AddRange(_playlistTracks);
+                merged.AddRange(page.Items);
+                PlaylistTracks = merged;
+                next = page.HasMore && page.NextOffset > next ? page.NextOffset : -1;
             }
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
-            if (_selectedPlaylist?.Id == playlist.Id)
+            if (version == _playlistLoadVersion && _selectedPlaylist?.Id == playlist.Id)
             {
-                PlaylistTracks = new List<Track>();
+                if (_playlistTracks.Count == 0) PlaylistTracks = new List<Track>();
                 ShowToast(Friendly(ex));
             }
         }
         finally
         {
-            if (_selectedPlaylist?.Id == playlist.Id)
+            if (version == _playlistLoadVersion && _selectedPlaylist?.Id == playlist.Id)
             {
                 IsPlaylistLoading = false;
             }
@@ -540,6 +602,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void ClosePlaylist()
     {
+        _playlistLoadVersion++;
         SetSelectedPlaylist(null);
         PlaylistTracks = new List<Track>();
         IsPlaylistLoading = false;
@@ -725,14 +788,10 @@ public sealed class MainViewModel : ObservableObject
         {
             SetConnected(true);
             SetProfile(DemoData.Profile);
-            _recentlyPlayed = DemoData.RecentlyPlayed.ToList();
-            OnPropertyChanged(nameof(RecentlyPlayed));
-            _topTracks = DemoData.TopTracks.ToList();
-            OnPropertyChanged(nameof(TopTracks));
-            _playlists = DemoData.Playlists.ToList();
-            OnPropertyChanged(nameof(Playlists));
-            _savedTracks = DemoData.SavedTracks.ToList();
-            OnPropertyChanged(nameof(SavedTracks));
+            RecentlyPlayed = DemoData.RecentlyPlayed.ToList();
+            TopTracks = DemoData.TopTracks.ToList();
+            Playlists = DemoData.Playlists.ToList();
+            SavedTracks = DemoData.SavedTracks.ToList();
             Devices = CloneDevices(DemoData.Devices);
             UpdateHero();
             RaiseHomeFlags();
@@ -766,8 +825,8 @@ public sealed class MainViewModel : ObservableObject
             var profileTask = TryLoadAsync(() => _services.Spotify.GetProfileAsync());
             var recentTask = TryLoadAsync(() => _services.Spotify.GetRecentlyPlayedAsync(8));
             var topTask = TryLoadAsync(() => _services.Spotify.GetTopTracksAsync(8));
-            var playlistsTask = TryLoadAsync(() => _services.Spotify.GetPlaylistsAsync(12));
-            var savedTask = TryLoadAsync(() => _services.Spotify.GetSavedTracksAsync(50));
+            var playlistsTask = TryLoadAsync(() => _services.Spotify.GetPlaylistsPageAsync(0, 50));
+            var savedTask = TryLoadAsync(() => _services.Spotify.GetSavedTracksPageAsync(0, 50));
 
             await Task.WhenAll(profileTask, recentTask, topTask, playlistsTask, savedTask);
 
@@ -786,10 +845,17 @@ public sealed class MainViewModel : ObservableObject
             if (profileTask.Result.Value != null) SetProfile(profileTask.Result.Value);
             RecentlyPlayed = recentTask.Result.Value ?? new List<Track>();
             TopTracks = topTask.Result.Value ?? new List<Track>();
-            Playlists = playlistsTask.Result.Value ?? new List<PlaylistSummary>();
-            SavedTracks = savedTask.Result.Value ?? new List<Track>();
+            var firstPlaylists = playlistsTask.Result.Value;
+            Playlists = firstPlaylists?.Items ?? new List<PlaylistSummary>();
+            var firstSaved = savedTask.Result.Value;
+            _savedTracksTotal = firstSaved?.Total ?? 0;
+            SavedTracks = firstSaved?.Items ?? new List<Track>();
 
             HomeError = firstError == null ? "" : firstError + " Pull refresh to try again.";
+
+            // Pages after the first load in the background: big libraries show up fast and complete.
+            _ = LoadRemainingSavedTracksAsync(version, firstSaved);
+            _ = LoadRemainingPlaylistsAsync(version, firstPlaylists);
         }
         catch (Exception ex)
         {
@@ -806,6 +872,78 @@ public sealed class MainViewModel : ObservableObject
                 RaiseHomeFlags();
                 RaiseLibraryFlags();
             }
+        }
+    }
+
+    private async Task LoadRemainingSavedTracksAsync(int version, PagedResult<Track>? first)
+    {
+        if (first is not { HasMore: true } || IsDemoMode) return;
+        try
+        {
+            IsSavedTracksLoading = true;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var track in _savedTracks) seen.Add(track.Uri.Length > 0 ? track.Uri : track.Id);
+
+            var next = first.NextOffset;
+            for (var guard = 0; guard < 200 && next > 0 && version == _loadVersion; guard++)
+            {
+                var page = await _services.Spotify.GetSavedTracksPageAsync(next, 50);
+                if (version != _loadVersion) return;
+                if (page.Total > 0) _savedTracksTotal = page.Total;
+
+                var merged = new List<Track>(_savedTracks.Count + page.Items.Count);
+                merged.AddRange(_savedTracks);
+                foreach (var track in page.Items)
+                {
+                    var key = track.Uri.Length > 0 ? track.Uri : track.Id;
+                    if (seen.Add(key)) merged.Add(track);
+                }
+                SavedTracks = merged;
+
+                if (page.Items.Count == 0) break;
+                next = page.HasMore && page.NextOffset > next ? page.NextOffset : -1;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Loading more Liked Songs failed", ex);
+        }
+        finally
+        {
+            if (version == _loadVersion) IsSavedTracksLoading = false;
+        }
+    }
+
+    private async Task LoadRemainingPlaylistsAsync(int version, PagedResult<PlaylistSummary>? first)
+    {
+        if (first is not { HasMore: true } || IsDemoMode) return;
+        try
+        {
+            var all = new List<PlaylistSummary>(_playlists);
+            var seenIds = new HashSet<string>(all.Select(p => p.Id), StringComparer.Ordinal);
+            var next = first.NextOffset;
+            for (var guard = 0; guard < 40 && next > 0 && version == _loadVersion; guard++)
+            {
+                var page = await _services.Spotify.GetPlaylistsPageAsync(next, 50);
+                if (version != _loadVersion) return;
+                foreach (var playlist in page.Items)
+                {
+                    if (seenIds.Add(playlist.Id)) all.Add(playlist);
+                }
+                Playlists = new List<PlaylistSummary>(all);
+                if (page.Items.Count == 0) break;
+                next = page.HasMore && page.NextOffset > next ? page.NextOffset : -1;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Loading more playlists failed", ex);
         }
     }
 
@@ -852,18 +990,17 @@ public sealed class MainViewModel : ObservableObject
     private void ClearAccountData()
     {
         Interlocked.Increment(ref _loadVersion);
+        _playlistLoadVersion++;
+        _savedTracksTotal = 0;
+        IsSavedTracksLoading = false;
         IsHomeLoading = false;
         IsLibraryLoading = false;
         HomeError = "";
         SetProfile(null);
-        _recentlyPlayed = new List<Track>();
-        OnPropertyChanged(nameof(RecentlyPlayed));
-        _topTracks = new List<Track>();
-        OnPropertyChanged(nameof(TopTracks));
-        _playlists = new List<PlaylistSummary>();
-        OnPropertyChanged(nameof(Playlists));
-        _savedTracks = new List<Track>();
-        OnPropertyChanged(nameof(SavedTracks));
+        RecentlyPlayed = new List<Track>();
+        TopTracks = new List<Track>();
+        Playlists = new List<PlaylistSummary>();
+        SavedTracks = new List<Track>();
         Devices = new List<DeviceInfo>();
         _selectedPlaylist = null;
         OnPropertyChanged(nameof(SelectedPlaylist));
@@ -884,14 +1021,10 @@ public sealed class MainViewModel : ObservableObject
     {
         if (IsDemoMode)
         {
-            _recentlyPlayed = DemoData.RecentlyPlayed.ToList();
-            OnPropertyChanged(nameof(RecentlyPlayed));
-            _topTracks = DemoData.TopTracks.ToList();
-            OnPropertyChanged(nameof(TopTracks));
-            _playlists = DemoData.Playlists.ToList();
-            OnPropertyChanged(nameof(Playlists));
-            _savedTracks = DemoData.SavedTracks.ToList();
-            OnPropertyChanged(nameof(SavedTracks));
+            RecentlyPlayed = DemoData.RecentlyPlayed.ToList();
+            TopTracks = DemoData.TopTracks.ToList();
+            Playlists = DemoData.Playlists.ToList();
+            SavedTracks = DemoData.SavedTracks.ToList();
             Devices = CloneDevices(DemoData.Devices);
             UpdateHero();
             RaiseHomeFlags();
@@ -945,6 +1078,19 @@ public sealed class MainViewModel : ObservableObject
     public async Task SetVolumeAsync(int percent)
     {
         await _services.Playback.SetVolumeAsync(percent);
+    }
+
+    private async Task PlayLikedAsync()
+    {
+        if (SavedTracks.Count == 0) return;
+        await _services.Playback.PlayTrackListAsync(SavedTracks, 0);
+    }
+
+    private async Task ShuffleLikedAsync()
+    {
+        if (SavedTracks.Count == 0) return;
+        var shuffled = SavedTracks.OrderBy(_ => Random.Shared.Next()).ToList();
+        await _services.Playback.PlayTrackListAsync(shuffled, 0);
     }
 
     private async Task PlayFromListAsync(IReadOnlyList<Track>? list, Track? track)
@@ -1162,6 +1308,8 @@ public sealed class MainViewModel : ObservableObject
     public ICommand PlayTopTrackCommand { get; }
     public ICommand PlaySearchTrackCommand { get; }
     public ICommand PlaySavedTrackCommand { get; }
+    public ICommand PlayLikedCommand { get; }
+    public ICommand ShuffleLikedCommand { get; }
     public ICommand PlayPlaylistTrackCommand { get; }
     public ICommand PlayPlaylistCommand { get; }
     public ICommand OpenPlaylistCommand { get; }

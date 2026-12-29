@@ -1,33 +1,38 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
-using System.Net;
 using System.Net.Http;
-using System.Net.Sockets;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Goatify.Infrastructure;
 
 namespace Goatify.Services.Spotify;
 
+/// <summary>Pairing code shown to the user while Spotify waits for approval.</summary>
+public sealed record SpotifyPairingInfo(string Code, string VerificationUrl, DateTimeOffset ExpiresAtUtc);
+
 /// <summary>
-/// Spotify Authorization Code flow with PKCE for a native desktop app.
-/// Tokens are stored per Windows user with DPAPI and never written to settings or logs.
+/// Spotify sign-in for Goatify. Uses Spotify's OAuth device pairing flow
+/// (enter a short code at spotify.com/pair) with the desktop client ID that
+/// Spotify accepts for playback credentials. Tokens are stored per Windows
+/// user with DPAPI and never written to settings or logs.
 /// </summary>
 public sealed class SpotifyAuthService : IDisposable
 {
-    public const string DefaultRedirectUri = "http://127.0.0.1:5543/callback";
+    // librespot's desktop client ID. Since August 2026 Spotify only accepts
+    // playback credentials that are minted with this client ID, so Goatify pairs
+    // through it instead of a personal Developer app Client ID.
+    public const string DesktopClientId = "65b708073fc0480ea92a077233ca87bd";
 
-    private const string AuthorizeEndpoint = "https://accounts.spotify.com/authorize";
+    private const string DeviceAuthorizeEndpoint = "https://accounts.spotify.com/oauth2/device/authorize";
+    private const string PairingPage = "https://spotify.com/pair";
     private const string TokenEndpoint = "https://accounts.spotify.com/api/token";
-    private const int LoopbackPort = 5543;
-    private const string CallbackPath = "/callback";
+    private const string DeviceGrantType = "urn:ietf:params:oauth:grant-type:device_code";
     private const int AccessTokenSafetyMarginSeconds = 90;
-    private static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(10);
 
     private static readonly string[] ScopeList =
     {
+        "streaming",
         "user-read-playback-state",
         "user-modify-playback-state",
         "user-read-currently-playing",
@@ -37,12 +42,10 @@ public sealed class SpotifyAuthService : IDisposable
         "user-library-read",
         "user-library-modify",
         "user-read-recently-played",
-        "user-top-read",
-        // Needed by the embedded Goatify engine (librespot) to stream audio inside the app.
-        "streaming"
+        "user-top-read"
     };
 
-    private static readonly byte[] SessionEntropy = Encoding.UTF8.GetBytes("Goatify.Spotify.Session.v1");
+    private static readonly byte[] SessionEntropy = System.Text.Encoding.UTF8.GetBytes("Goatify.Spotify.Session.v1");
     private static readonly JsonSerializerOptions SessionJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
@@ -67,6 +70,7 @@ public sealed class SpotifyAuthService : IDisposable
     private bool _initialized;
     private volatile bool _disposed;
     private volatile string? _lastError;
+    private volatile SpotifyPairingInfo? _pairing;
 
     public SpotifyAuthService(SettingsService settings, string dataDirectory)
     {
@@ -77,30 +81,19 @@ public sealed class SpotifyAuthService : IDisposable
         Directory.CreateDirectory(dataDirectory);
         _sessionPath = Path.Combine(dataDirectory, "session.dat");
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Goatify/1.0 (Windows desktop companion)");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Goatify/2.1 (Windows desktop player)");
     }
 
-    public string RedirectUri => DefaultRedirectUri;
-
-    public string? ClientId
-    {
-        get
-        {
-            var id = EffectiveClientId;
-            return id.Length == 0 ? null : id;
-        }
-    }
+    public string ClientId => DesktopClientId;
 
     public bool IsAuthenticated
     {
         get
         {
-            var clientId = EffectiveClientId;
-            if (clientId.Length == 0) return false;
             lock (_tokenGate)
             {
                 return !string.IsNullOrWhiteSpace(_refreshToken) &&
-                       string.Equals(_sessionClientId, clientId, StringComparison.Ordinal);
+                       string.Equals(_sessionClientId, DesktopClientId, StringComparison.Ordinal);
             }
         }
     }
@@ -110,6 +103,9 @@ public sealed class SpotifyAuthService : IDisposable
         get => _lastError;
         private set => _lastError = value;
     }
+
+    /// <summary>The code currently shown while waiting for pairing, or null when idle.</summary>
+    public SpotifyPairingInfo? Pairing => _pairing;
 
     /// <summary>True when the current sign-in granted the streaming scope the embedded engine needs.</summary>
     public bool HasStreamingScope
@@ -128,7 +124,8 @@ public sealed class SpotifyAuthService : IDisposable
     /// <summary>Raised when the signed-in state changes. May be raised on a background thread.</summary>
     public event EventHandler? AuthStateChanged;
 
-    private string EffectiveClientId => NormalizeClientId(_settings.Settings.SpotifyClientId);
+    /// <summary>Raised with the pairing code when Spotify is ready for the user to approve. May be raised on a background thread.</summary>
+    public event EventHandler<SpotifyPairingInfo>? PairingStarted;
 
     /// <summary>Loads a protected session from disk. Safe to call more than once.</summary>
     public async Task InitializeAsync(CancellationToken ct = default)
@@ -148,50 +145,12 @@ public sealed class SpotifyAuthService : IDisposable
     }
 
     /// <summary>
-    /// Saves a new Client ID. Changing it discards tokens that belong to the old app.
-    /// Invalid input is reported through <see cref="LastError"/> without throwing.
-    /// </summary>
-    public Task ConfigureClientIdAsync(string clientId, CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        if (_disposed) return Task.CompletedTask;
-
-        var normalized = NormalizeClientId(clientId);
-        if (!IsValidClientId(normalized))
-        {
-            LastError = "Enter a valid Spotify Client ID (letters and numbers only, no spaces).";
-            return Task.CompletedTask;
-        }
-
-        var current = EffectiveClientId;
-        if (string.Equals(current, normalized, StringComparison.Ordinal))
-        {
-            LastError = null;
-            return Task.CompletedTask;
-        }
-
-        CancelConnectFlow();
-        _settings.Update(s => s.SpotifyClientId = normalized);
-        ClearSession();
-        LastError = null;
-        RaiseAuthStateChanged();
-        return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Opens the Spotify consent page in the default browser and waits for the loopback callback.
-    /// Returns true when an access and refresh token were stored.
+    /// Starts the pairing flow: requests a code, opens spotify.com/pair in the browser,
+    /// and waits until the user approves or the code expires. Returns true when tokens were stored.
     /// </summary>
     public async Task<bool> ConnectAsync(CancellationToken ct = default)
     {
         if (_disposed) return false;
-
-        var clientId = EffectiveClientId;
-        if (!IsValidClientId(clientId))
-        {
-            LastError = "Enter your Spotify Client ID first, then connect.";
-            return false;
-        }
 
         if (!_connectGate.Wait(0))
         {
@@ -206,91 +165,100 @@ public sealed class SpotifyAuthService : IDisposable
             _flowCts = linked;
         }
 
-        TcpListener? listener = null;
         try
         {
             LastError = null;
             linked.Token.ThrowIfCancellationRequested();
 
-            var verifier = CreateRandomToken(64);
-            var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-            var state = CreateRandomToken(24);
+            var device = await RequestDeviceCodeAsync(linked.Token).ConfigureAwait(false);
+            var info = new SpotifyPairingInfo(
+                device.UserCode,
+                device.VerificationUrl,
+                DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(device.ExpiresIn, 60, 900)));
+            _pairing = info;
+            RaisePairingStarted(info);
+            TryOpenUrl(device.VerificationUrl);
 
-            listener = new TcpListener(IPAddress.Loopback, LoopbackPort);
-            listener.Start();
+            var intervalMs = Math.Clamp(device.Interval, 5, 30) * 1000;
+            var expiresAt = info.ExpiresAtUtc;
+            var transientFailures = 0;
 
-            var authorizeUrl = BuildAuthorizeUrl(clientId, state, challenge);
-            OpenInBrowser(authorizeUrl);
-
-            var callback = await WaitForCallbackAsync(listener, state, linked.Token).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(callback.Error))
+            while (true)
             {
-                LastError = callback.Error;
+                await Task.Delay(intervalMs, linked.Token).ConfigureAwait(false);
+                if (DateTimeOffset.UtcNow >= expiresAt)
+                {
+                    LastError = "The pairing code expired. Press Connect to get a new code.";
+                    return false;
+                }
+
+                PollResult result;
+                try
+                {
+                    result = await PollTokenAsync(device.DeviceCode, linked.Token).ConfigureAwait(false);
+                    transientFailures = 0;
+                }
+                catch (OperationCanceledException) when (linked.Token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+                {
+                    // A single HTTP timeout is not fatal; keep polling a few times before giving up.
+                    transientFailures++;
+                    Log.Warn($"Spotify pairing poll failed ({transientFailures}).", ex);
+                    if (transientFailures >= 3)
+                    {
+                        LastError = "Could not reach Spotify to finish sign-in. Check your connection and try again.";
+                        return false;
+                    }
+                    continue;
+                }
+
+                if (result.Payload != null)
+                {
+                    var payload = result.Payload;
+                    if (string.IsNullOrWhiteSpace(payload.RefreshToken))
+                    {
+                        LastError = "Spotify did not return a refresh token. Try connecting again.";
+                        return false;
+                    }
+
+                    var expiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(payload.ExpiresIn > 0 ? payload.ExpiresIn : 3600);
+                    StoredSession snapshot;
+                    lock (_tokenGate)
+                    {
+                        _sessionClientId = DesktopClientId;
+                        _accessToken = payload.AccessToken;
+                        _refreshToken = payload.RefreshToken;
+                        _expiresAtUtc = expiresAtUtc;
+                        _grantedScope = payload.Scope;
+                        snapshot = SnapshotLocked();
+                    }
+                    PersistSession(snapshot);
+
+                    LastError = null;
+                    Log.Info("Spotify account connected.");
+                    RaiseAuthStateChanged();
+                    return true;
+                }
+
+                if (result.SlowDown)
+                {
+                    intervalMs = Math.Min(intervalMs + 5000, 30000);
+                    continue;
+                }
+                if (result.Pending) continue;
+
+                LastError = result.Error ?? "Spotify sign-in did not complete. Try again.";
                 return false;
             }
-            if (string.IsNullOrWhiteSpace(callback.Code))
-            {
-                LastError = "Spotify did not return an authorization code. Try connecting again.";
-                return false;
-            }
-
-            var payload = await ExchangeCodeAsync(clientId, callback.Code, verifier, linked.Token).ConfigureAwait(false);
-            if (payload == null) return false;
-
-            if (!string.Equals(clientId, EffectiveClientId, StringComparison.Ordinal))
-            {
-                LastError = "The Spotify Client ID changed during sign-in. Try connecting again.";
-                return false;
-            }
-
-            var refreshToken = payload.RefreshToken ?? "";
-            if (string.IsNullOrWhiteSpace(refreshToken))
-            {
-                LastError = "Spotify did not return a refresh token. Remove Goatify from your Spotify apps and try again.";
-                return false;
-            }
-
-            var expiresAt = DateTimeOffset.UtcNow.AddSeconds(payload.ExpiresIn > 0 ? payload.ExpiresIn : 3600);
-            StoredSession snapshot;
-            lock (_tokenGate)
-            {
-                _sessionClientId = clientId;
-                _accessToken = payload.AccessToken;
-                _refreshToken = refreshToken;
-                _expiresAtUtc = expiresAt;
-                _grantedScope = payload.Scope;
-                snapshot = SnapshotLocked();
-            }
-            PersistSession(snapshot);
-
-            LastError = null;
-            Log.Info("Spotify account connected.");
-            RaiseAuthStateChanged();
-            return true;
         }
         catch (OperationCanceledException)
         {
             LastError = ct.IsCancellationRequested
                 ? "Spotify sign-in was canceled."
-                : "Spotify sign-in timed out. Try again when you are ready to finish in your browser.";
-            return false;
-        }
-        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
-        {
-            LastError = $"Port {LoopbackPort} is already in use. Close the app using it and try again.";
-            Log.Warn("Spotify sign-in could not listen on the loopback port.", ex);
-            return false;
-        }
-        catch (SocketException ex)
-        {
-            LastError = "Could not start the local sign-in listener. Try again.";
-            Log.Warn("Spotify sign-in listener failed.", ex);
-            return false;
-        }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("browser", StringComparison.OrdinalIgnoreCase))
-        {
-            LastError = "Could not open your web browser. Set a default browser and try again.";
-            Log.Warn("Could not open the browser for Spotify sign-in.", ex);
+                : "Spotify sign-in timed out. Press Connect to try again.";
             return false;
         }
         catch (HttpRequestException ex)
@@ -307,7 +275,7 @@ public sealed class SpotifyAuthService : IDisposable
         }
         finally
         {
-            try { listener?.Stop(); } catch { /* Listener may not have started. */ }
+            _pairing = null;
             lock (_flowGate)
             {
                 if (ReferenceEquals(_flowCts, linked)) _flowCts = null;
@@ -316,10 +284,19 @@ public sealed class SpotifyAuthService : IDisposable
         }
     }
 
+    /// <summary>Stops an in-progress pairing flow.</summary>
+    public void CancelConnect()
+    {
+        lock (_flowGate)
+        {
+            try { _flowCts?.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
     public Task DisconnectAsync()
     {
         if (_disposed) return Task.CompletedTask;
-        CancelConnectFlow();
+        CancelConnect();
         ClearSession();
         LastError = null;
         Log.Info("Spotify account disconnected.");
@@ -335,13 +312,10 @@ public sealed class SpotifyAuthService : IDisposable
     {
         if (_disposed) return null;
 
-        var clientId = EffectiveClientId;
-        if (clientId.Length == 0) return null;
-
         DateTimeOffset observedExpiry;
         lock (_tokenGate)
         {
-            if (!string.Equals(_sessionClientId, clientId, StringComparison.Ordinal) ||
+            if (!string.Equals(_sessionClientId, DesktopClientId, StringComparison.Ordinal) ||
                 string.IsNullOrWhiteSpace(_refreshToken))
             {
                 return null;
@@ -360,7 +334,7 @@ public sealed class SpotifyAuthService : IDisposable
             string refreshToken;
             lock (_tokenGate)
             {
-                if (!string.Equals(_sessionClientId, clientId, StringComparison.Ordinal) ||
+                if (!string.Equals(_sessionClientId, DesktopClientId, StringComparison.Ordinal) ||
                     string.IsNullOrWhiteSpace(_refreshToken))
                 {
                     return null;
@@ -377,14 +351,13 @@ public sealed class SpotifyAuthService : IDisposable
                 refreshToken = _refreshToken!;
             }
 
-            var payload = await RefreshAccessTokenAsync(clientId, refreshToken, ct).ConfigureAwait(false);
+            var payload = await RefreshAccessTokenAsync(refreshToken, ct).ConfigureAwait(false);
             if (payload == null) return null;
 
             StoredSession snapshot;
             lock (_tokenGate)
             {
-                if (!string.Equals(EffectiveClientId, clientId, StringComparison.Ordinal)) return null;
-                _sessionClientId = clientId;
+                _sessionClientId = DesktopClientId;
                 _accessToken = payload.AccessToken;
                 _refreshToken = string.IsNullOrWhiteSpace(payload.RefreshToken) ? refreshToken : payload.RefreshToken;
                 _expiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(payload.ExpiresIn > 0 ? payload.ExpiresIn : 3600);
@@ -411,26 +384,98 @@ public sealed class SpotifyAuthService : IDisposable
     }
 
     // ---------------------------------------------------------------------
-    // Loopback callback server
+    // Device pairing endpoints
     // ---------------------------------------------------------------------
 
-    private static string BuildAuthorizeUrl(string clientId, string state, string challenge)
-    {
-        var query = string.Join("&", new Dictionary<string, string>
-        {
-            ["client_id"] = clientId,
-            ["response_type"] = "code",
-            ["redirect_uri"] = DefaultRedirectUri,
-            ["state"] = state,
-            ["scope"] = string.Join(" ", ScopeList),
-            ["code_challenge_method"] = "S256",
-            ["code_challenge"] = challenge
-        }.Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}"));
+    private sealed record DeviceCodeGrant(string DeviceCode, string UserCode, string VerificationUrl, int ExpiresIn, int Interval);
 
-        return $"{AuthorizeEndpoint}?{query}";
+    private sealed record PollResult(TokenPayload? Payload, bool Pending, bool SlowDown, string? Error);
+
+    private async Task<DeviceCodeGrant> RequestDeviceCodeAsync(CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, DeviceAuthorizeEndpoint)
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["client_id"] = DesktopClientId,
+                ["scope"] = string.Join(" ", ScopeList),
+                ["intent"] = "login"
+            })
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            var (error, _) = ParseTokenError(text);
+            Log.Warn($"Spotify pairing request failed with HTTP {(int)response.StatusCode} ({error}).");
+            throw new SpotifyPairingException(error switch
+            {
+                "invalid_scope" => "Spotify rejected the requested permissions. Update Goatify and try again.",
+                "unauthorized_client" or "invalid_client" => "Spotify rejected the sign-in request. Try again in a moment.",
+                _ => "Spotify could not start sign-in right now. Try again in a moment."
+            });
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            var root = document.RootElement;
+            var deviceCode = GetString(root, "device_code");
+            var userCode = GetString(root, "user_code");
+            var url = GetString(root, "verification_uri_complete");
+            if (url.Length == 0) url = GetString(root, "verification_uri");
+            if (url.Length == 0) url = PairingPage;
+            var expiresIn = GetInt(root, "expires_in");
+            var interval = GetInt(root, "interval");
+            if (deviceCode.Length == 0 || userCode.Length == 0)
+            {
+                throw new SpotifyPairingException("Spotify returned an incomplete sign-in response. Try again.");
+            }
+            return new DeviceCodeGrant(deviceCode, userCode, url, expiresIn > 0 ? expiresIn : 600, interval > 0 ? interval : 5);
+        }
+        catch (JsonException ex)
+        {
+            throw new SpotifyPairingException("Spotify returned an unexpected sign-in response. Try again.", ex);
+        }
     }
 
-    private static void OpenInBrowser(string url)
+    private async Task<PollResult> PollTokenAsync(string deviceCode, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["client_id"] = DesktopClientId,
+                ["grant_type"] = DeviceGrantType,
+                ["device_code"] = deviceCode
+            })
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (response.IsSuccessStatusCode)
+        {
+            var payload = ParseTokenPayload(text);
+            if (payload == null || string.IsNullOrWhiteSpace(payload.AccessToken))
+                return new PollResult(null, false, false, "Spotify returned an incomplete sign-in response. Try again.");
+            return new PollResult(payload, false, false, null);
+        }
+
+        var (error, _) = ParseTokenError(text);
+        return error switch
+        {
+            "authorization_pending" => new PollResult(null, true, false, null),
+            "slow_down" => new PollResult(null, false, true, null),
+            "access_denied" => new PollResult(null, false, false, "Spotify sign-in was canceled in the browser."),
+            "expired_token" => new PollResult(null, false, false, "The pairing code expired. Press Connect to get a new code."),
+            _ => new PollResult(null, false, false, "Spotify sign-in did not complete. Try again.")
+        };
+    }
+
+    private static void TryOpenUrl(string url)
     {
         try
         {
@@ -438,247 +483,15 @@ public sealed class SpotifyAuthService : IDisposable
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException("Could not open your web browser.", ex);
+            // The pairing code stays visible in Settings, so the user can still open the page manually.
+            Log.Warn("Could not open the browser for Spotify pairing.", ex);
         }
     }
 
-    private sealed record CallbackResult(string? Code, string? Error);
-
-    private static async Task<CallbackResult> WaitForCallbackAsync(
-        TcpListener listener,
-        string expectedState,
-        CancellationToken token)
+    private sealed class SpotifyPairingException : Exception
     {
-        while (true)
-        {
-            token.ThrowIfCancellationRequested();
-
-            using var client = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
-            try
-            {
-                client.NoDelay = true;
-                using var clientCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-                clientCts.CancelAfter(TimeSpan.FromSeconds(10));
-                using var stream = client.GetStream();
-
-                var request = await ReadHttpRequestAsync(stream, clientCts.Token).ConfigureAwait(false);
-                var firstLineEnd = request.IndexOf("\r\n", StringComparison.Ordinal);
-                var requestLine = firstLineEnd >= 0 ? request[..firstLineEnd] : request;
-                var parts = requestLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length < 2 ||
-                    !(parts[0].Equals("GET", StringComparison.OrdinalIgnoreCase) ||
-                      parts[0].Equals("HEAD", StringComparison.OrdinalIgnoreCase)))
-                {
-                    await SafeWriteResponseAsync(stream, 400, "Bad Request",
-                        BuildHtmlPage("Bad request", "This page only accepts sign-in responses from Spotify.", false),
-                        token).ConfigureAwait(false);
-                    continue;
-                }
-
-                var target = parts[1];
-                var queryIndex = target.IndexOf('?');
-                var path = queryIndex >= 0 ? target[..queryIndex] : target;
-                var query = queryIndex >= 0 ? target[(queryIndex + 1)..] : "";
-
-                if (!string.Equals(path.TrimEnd('/'), CallbackPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    await SafeWriteResponseAsync(stream, 404, "Not Found",
-                        BuildHtmlPage("Not found", "This is the Goatify sign-in listener. Return to the app to continue.", false),
-                        token).ConfigureAwait(false);
-                    continue;
-                }
-
-                var parameters = ParseQueryString(query);
-
-                if (parameters.TryGetValue("error", out var error) && !string.IsNullOrWhiteSpace(error))
-                {
-                    parameters.TryGetValue("error_description", out var description);
-                    var message = BuildAuthorizationError(error, description);
-                    await SafeWriteResponseAsync(stream, 200, "OK",
-                        BuildHtmlPage("Sign-in was not completed", message, false), token).ConfigureAwait(false);
-                    return new CallbackResult(null, message);
-                }
-
-                if (!parameters.TryGetValue("state", out var returnedState) ||
-                    !FixedTimeEquals(returnedState, expectedState))
-                {
-                    await SafeWriteResponseAsync(stream, 400, "Bad Request",
-                        BuildHtmlPage("Link not valid", "This sign-in response is not valid. Return to Goatify and try again.", false),
-                        token).ConfigureAwait(false);
-                    continue;
-                }
-
-                if (!parameters.TryGetValue("code", out var code) || string.IsNullOrWhiteSpace(code))
-                {
-                    const string message = "Spotify did not return an authorization code. Try connecting again.";
-                    await SafeWriteResponseAsync(stream, 400, "Bad Request",
-                        BuildHtmlPage("Sign-in was not completed", message, false), token).ConfigureAwait(false);
-                    return new CallbackResult(null, message);
-                }
-
-                await SafeWriteResponseAsync(stream, 200, "OK",
-                    BuildHtmlPage("Goatify is connected", "You can close this tab and return to Goatify. Your music is ready.", true),
-                    token).ConfigureAwait(false);
-                return new CallbackResult(code, null);
-            }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested)
-            {
-                // A browser connection stalled; keep waiting for the real callback.
-            }
-            catch (IOException)
-            {
-                // The browser closed the connection early; keep waiting.
-            }
-            catch (SocketException)
-            {
-                // Connection reset by the browser; keep waiting.
-            }
-        }
+        public SpotifyPairingException(string message, Exception? inner = null) : base(message, inner) { }
     }
-
-    private static async Task<string> ReadHttpRequestAsync(NetworkStream stream, CancellationToken ct)
-    {
-        var buffer = new byte[4096];
-        var builder = new StringBuilder();
-        var total = 0;
-        while (total < 16384)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
-            if (read <= 0) break;
-            builder.Append(Encoding.ASCII.GetString(buffer, 0, read));
-            total += read;
-            if (builder.ToString().Contains("\r\n\r\n", StringComparison.Ordinal)) break;
-        }
-        return builder.ToString();
-    }
-
-    private static async Task SafeWriteResponseAsync(
-        NetworkStream stream,
-        int statusCode,
-        string reason,
-        string html,
-        CancellationToken ct)
-    {
-        try
-        {
-            var body = Encoding.UTF8.GetBytes(html);
-            var headers =
-                $"HTTP/1.1 {statusCode} {reason}\r\n" +
-                "Content-Type: text/html; charset=utf-8\r\n" +
-                $"Content-Length: {body.Length}\r\n" +
-                "Connection: close\r\n" +
-                "Cache-Control: no-store\r\n" +
-                "Referrer-Policy: no-referrer\r\n\r\n";
-            await stream.WriteAsync(Encoding.ASCII.GetBytes(headers), ct).ConfigureAwait(false);
-            await stream.WriteAsync(body, ct).ConfigureAwait(false);
-            await stream.FlushAsync(ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (IOException)
-        {
-            // The browser already has what it needs; the sign-in result is handled separately.
-        }
-        catch (SocketException)
-        {
-        }
-    }
-
-    private static Dictionary<string, string> ParseQueryString(string query)
-    {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (string.IsNullOrEmpty(query)) return result;
-
-        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var index = pair.IndexOf('=');
-            var rawKey = index >= 0 ? pair[..index] : pair;
-            var rawValue = index >= 0 ? pair[(index + 1)..] : "";
-            var key = DecodeQueryComponent(rawKey);
-            var value = DecodeQueryComponent(rawValue);
-            if (key.Length > 0) result[key] = value;
-        }
-        return result;
-    }
-
-    private static string DecodeQueryComponent(string text)
-    {
-        try
-        {
-            return Uri.UnescapeDataString(text.Replace('+', ' '));
-        }
-        catch
-        {
-            return text;
-        }
-    }
-
-    private static bool FixedTimeEquals(string left, string right)
-    {
-        var a = Encoding.UTF8.GetBytes(left);
-        var b = Encoding.UTF8.GetBytes(right);
-        return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
-    }
-
-    private static string BuildAuthorizationError(string error, string? description)
-    {
-        if (string.Equals(error, "access_denied", StringComparison.OrdinalIgnoreCase))
-            return "Spotify sign-in was canceled.";
-
-        if (!string.IsNullOrWhiteSpace(description) &&
-            description.Contains("redirect", StringComparison.OrdinalIgnoreCase))
-        {
-            return $"Spotify rejected the redirect URI. Add {DefaultRedirectUri} to your Spotify app's Redirect URIs, then try again.";
-        }
-
-        var detail = string.IsNullOrWhiteSpace(description) ? "" : $" {description.Trim()}";
-        return $"Spotify did not authorize Goatify.{detail}";
-    }
-
-    private static string BuildHtmlPage(string title, string message, bool success)
-    {
-        var badge = success ? "Connected" : "Sign-in issue";
-        var accent = success ? "#8B5CF6" : "#FF5C73";
-        return CallbackPageTemplate
-            .Replace("__TITLE__", WebUtility.HtmlEncode(title), StringComparison.Ordinal)
-            .Replace("__MESSAGE__", WebUtility.HtmlEncode(message), StringComparison.Ordinal)
-            .Replace("__BADGE__", WebUtility.HtmlEncode(badge), StringComparison.Ordinal)
-            .Replace("__ACCENT__", accent, StringComparison.Ordinal);
-    }
-
-    private const string CallbackPageTemplate = """
-        <!doctype html>
-        <html lang="en">
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>__TITLE__ · Goatify</title>
-          <style>
-            * { box-sizing: border-box; }
-            body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: radial-gradient(circle at 20% 10%, #2a1e55, #090b14 55%); color: #f5f7fc; font-family: "Segoe UI", system-ui, sans-serif; padding: 24px; }
-            .card { width: min(480px, 100%); background: rgba(18, 22, 36, .92); border: 1px solid rgba(255,255,255,.12); border-radius: 24px; padding: 40px 36px; box-shadow: 0 30px 80px rgba(0,0,0,.45); text-align: center; }
-            .logo { width: 64px; height: 64px; margin: 0 auto 24px; border-radius: 18px; background: linear-gradient(135deg, #7c3aed, #ec4899); display: flex; align-items: center; justify-content: center; gap: 4px; }
-            .logo span { display: block; width: 5px; border-radius: 4px; background: #fff; }
-            .logo span:nth-child(1) { height: 16px; } .logo span:nth-child(2) { height: 26px; } .logo span:nth-child(3) { height: 36px; } .logo span:nth-child(4) { height: 26px; } .logo span:nth-child(5) { height: 16px; }
-            .badge { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .03em; color: #fff; background: color-mix(in srgb, __ACCENT__ 28%, transparent); border: 1px solid color-mix(in srgb, __ACCENT__ 60%, transparent); margin-bottom: 18px; }
-            h1 { margin: 0 0 12px; font-size: 26px; line-height: 1.2; }
-            p { margin: 0; color: #a8b1c5; font-size: 15px; line-height: 1.6; }
-            .hint { margin-top: 24px; font-size: 12px; color: #727d94; }
-          </style>
-        </head>
-        <body>
-          <main class="card">
-            <div class="logo" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-            <div class="badge">__BADGE__</div>
-            <h1>__TITLE__</h1>
-            <p>__MESSAGE__</p>
-            <p class="hint">Goatify for Spotify</p>
-          </main>
-        </body>
-        </html>
-        """;
 
     // ---------------------------------------------------------------------
     // Token endpoint
@@ -692,45 +505,7 @@ public sealed class SpotifyAuthService : IDisposable
         public string Scope { get; init; } = "";
     }
 
-    private async Task<TokenPayload?> ExchangeCodeAsync(
-        string clientId,
-        string code,
-        string verifier,
-        CancellationToken ct)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
-        {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["grant_type"] = "authorization_code",
-                ["code"] = code,
-                ["redirect_uri"] = RedirectUri,
-                ["client_id"] = clientId,
-                ["code_verifier"] = verifier
-            })
-        };
-        request.Headers.Accept.ParseAdd("application/json");
-
-        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            LastError = MapTokenExchangeError((int)response.StatusCode, text);
-            Log.Warn($"Spotify token exchange failed with HTTP {(int)response.StatusCode}.");
-            return null;
-        }
-
-        var payload = ParseTokenPayload(text);
-        if (payload == null || string.IsNullOrWhiteSpace(payload.AccessToken))
-        {
-            LastError = "Spotify returned an incomplete sign-in response. Try again.";
-            return null;
-        }
-        return payload;
-    }
-
-    private async Task<TokenPayload?> RefreshAccessTokenAsync(string clientId, string refreshToken, CancellationToken ct)
+    private async Task<TokenPayload?> RefreshAccessTokenAsync(string refreshToken, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
         {
@@ -738,7 +513,7 @@ public sealed class SpotifyAuthService : IDisposable
             {
                 ["grant_type"] = "refresh_token",
                 ["refresh_token"] = refreshToken,
-                ["client_id"] = clientId
+                ["client_id"] = DesktopClientId
             })
         };
         request.Headers.Accept.ParseAdd("application/json");
@@ -752,7 +527,7 @@ public sealed class SpotifyAuthService : IDisposable
                 string.Equals(error, "invalid_grant", StringComparison.OrdinalIgnoreCase))
             {
                 ClearSession();
-                LastError = "Your Spotify session expired. Reconnect your account in Settings.";
+                LastError = "Your Spotify session expired. Connect your account again in Settings.";
                 Log.Info("Spotify refresh token was no longer valid; signed out.");
                 RaiseAuthStateChanged();
                 return null;
@@ -818,34 +593,6 @@ public sealed class SpotifyAuthService : IDisposable
         }
     }
 
-    private static string MapTokenExchangeError(int statusCode, string body)
-    {
-        var (error, description) = ParseTokenError(body);
-        var lowerDescription = description.ToLowerInvariant();
-
-        if (lowerDescription.Contains("redirect"))
-        {
-            return $"Spotify rejected the redirect URI. Add {DefaultRedirectUri} to your Spotify app's Redirect URIs, then try again.";
-        }
-        if (string.Equals(error, "invalid_client", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Spotify rejected the Client ID. Check that you copied it correctly.";
-        }
-        if (string.Equals(error, "invalid_grant", StringComparison.OrdinalIgnoreCase))
-        {
-            return "The sign-in code expired or was already used. Try connecting again.";
-        }
-        if (statusCode == 429)
-        {
-            return "Spotify is busy right now. Wait a moment and try again.";
-        }
-        if (statusCode >= 500)
-        {
-            return "Spotify is having trouble right now. Try again in a moment.";
-        }
-        return "Spotify sign-in failed. Check your Client ID and redirect URI, then try again.";
-    }
-
     private static string GetString(JsonElement obj, string property)
     {
         if (obj.ValueKind == JsonValueKind.Object &&
@@ -862,11 +609,6 @@ public sealed class SpotifyAuthService : IDisposable
         if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(property, out var value))
             return 0;
         if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)) return number;
-        if (value.ValueKind == JsonValueKind.String &&
-            int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
-        {
-            return parsed;
-        }
         return 0;
     }
 
@@ -919,7 +661,7 @@ public sealed class SpotifyAuthService : IDisposable
             var json = ProtectedData.Unprotect(protectedBytes, SessionEntropy, DataProtectionScope.CurrentUser);
             session = JsonSerializer.Deserialize<StoredSession>(json, SessionJsonOptions);
         }
-        catch (Exception ex) when (ex is CryptographicException or JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or JsonException or IOException or UnauthorizedAccessException)
         {
             Log.Warn("Stored Spotify session could not be read; starting signed out.");
             TryDeleteSessionFile();
@@ -932,10 +674,10 @@ public sealed class SpotifyAuthService : IDisposable
             return;
         }
 
-        var clientId = EffectiveClientId;
-        if (clientId.Length == 0 || !string.Equals(session.ClientId, clientId, StringComparison.Ordinal))
+        if (!string.Equals(session.ClientId, DesktopClientId, StringComparison.Ordinal))
         {
-            // Tokens belong to another Spotify app; they cannot be used with this Client ID.
+            // Older sessions belong to a personal Client ID, which Spotify no longer accepts for playback.
+            Log.Info("Discarding an older Spotify session; pairing again is needed.");
             TryDeleteSessionFile();
             return;
         }
@@ -975,14 +717,6 @@ public sealed class SpotifyAuthService : IDisposable
         }
     }
 
-    private void CancelConnectFlow()
-    {
-        lock (_flowGate)
-        {
-            try { _flowCts?.Cancel(); } catch (ObjectDisposedException) { }
-        }
-    }
-
     private void RaiseAuthStateChanged()
     {
         try
@@ -995,34 +729,23 @@ public sealed class SpotifyAuthService : IDisposable
         }
     }
 
-    // ---------------------------------------------------------------------
-    // PKCE helpers
-    // ---------------------------------------------------------------------
-
-    private static string CreateRandomToken(int byteCount)
-        => Base64Url(RandomNumberGenerator.GetBytes(byteCount));
-
-    private static string Base64Url(byte[] data)
-        => Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private static string NormalizeClientId(string? clientId)
-        => (clientId ?? "").Trim();
-
-    private static bool IsValidClientId(string clientId)
+    private void RaisePairingStarted(SpotifyPairingInfo info)
     {
-        if (clientId.Length is < 8 or > 128) return false;
-        foreach (var ch in clientId)
+        try
         {
-            if (!char.IsAsciiLetterOrDigit(ch) && ch != '-' && ch != '_') return false;
+            PairingStarted?.Invoke(this, info);
         }
-        return true;
+        catch (Exception ex)
+        {
+            Log.Warn("A Spotify pairing listener failed.", ex);
+        }
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        CancelConnectFlow();
+        CancelConnect();
         _http.Dispose();
     }
 }

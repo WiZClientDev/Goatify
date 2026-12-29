@@ -15,6 +15,36 @@
                 <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                 <Setter Property="HorizontalAlignment" Value="Center"/>
             </Style>
+
+            <!-- Virtualized list rows: only the visible songs are created, so 10.000 liked songs scroll fast. -->
+            <Style x:Key="LibraryListItemStyle" TargetType="ListBoxItem">
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Margin" Value="0,1"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Focusable" Value="False"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <ContentPresenter/>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="LibraryListBoxStyle" TargetType="ListBox">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Padding" Value="0,0,6,26"/>
+                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+                <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+                <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+                <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+                <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+                <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="ItemContainerStyle" Value="{StaticResource LibraryListItemStyle}"/>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -25,7 +55,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Margin="0,0,0,12">
+        <Grid Margin="0,0,0,14">
             <StackPanel>
                 <TextBlock Text="Your library" Style="{StaticResource H1TextStyle}"/>
                 <TextBlock Text="Playlists, liked songs, and recent listening." Style="{StaticResource BodySecondaryTextStyle}" Margin="1,2,0,0"/>
@@ -51,9 +81,9 @@
                                Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <TextBlock Text="Your library lives here" Style="{StaticResource H2TextStyle}" HorizontalAlignment="Center" Margin="0,18,0,0"/>
-                <TextBlock Text="Log in with Spotify to see playlists, liked songs, and recent listening — and play everything inside Goatify." TextAlignment="Center"
-                           Style="{StaticResource BodySecondaryTextStyle}" Margin="0,8,0,0"/>
-                <Button Style="{StaticResource PrimaryButtonStyle}" Content="Log in with Spotify" HorizontalAlignment="Center"
+                <TextBlock Text="Connect Spotify to see playlists, liked songs, and recent listening — and play everything inside Goatify." TextAlignment="Center"
+                           Style="{StaticResource BodySecondaryTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                <Button Style="{StaticResource PrimaryButtonStyle}" Content="Connect with Spotify" HorizontalAlignment="Center"
                         Command="{Binding ConnectSpotifyCommand}" Margin="0,18,0,0" Padding="22,0" Height="42"/>
             </StackPanel>
 
@@ -75,88 +105,110 @@
                                  IsChecked="{Binding IsRecentTab, Mode=TwoWay}"/>
                 </StackPanel>
 
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                    <StackPanel Margin="0,0,8,30">
+                <Grid Grid.Row="1">
 
-                        <!-- Loading -->
-                        <Border Style="{StaticResource CardBorderStyle}" Padding="28"
-                                Visibility="{Binding ShowLibraryLoading, Converter={StaticResource BoolToVis}}">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Border Width="46" Height="46" CornerRadius="23" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
-                                    <TextBlock Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="19"
-                                               Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <TextBlock Text="Loading your library…" Style="{StaticResource BodySecondaryTextStyle}"
-                                           HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                    <!-- Loading -->
+                    <Border Style="{StaticResource CardBorderStyle}" Padding="28" VerticalAlignment="Top"
+                            Visibility="{Binding ShowLibraryLoading, Converter={StaticResource BoolToVis}}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border Width="46" Height="46" CornerRadius="23" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
+                                <TextBlock Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="19"
+                                           Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="Loading your library…" Style="{StaticResource BodySecondaryTextStyle}"
+                                       HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Playlist detail -->
+                    <Grid Visibility="{Binding IsPlaylistDetail, Converter={StaticResource BoolToVis}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Button Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" Margin="-10,-4,0,0"
+                                Command="{Binding ClosePlaylistCommand}" Padding="10,7">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE72B;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="Back to playlists" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13"/>
                             </StackPanel>
+                        </Button>
+
+                        <Border Grid.Row="1" CornerRadius="{DynamicResource CornerHero}" ClipToBounds="True" Margin="0,8,0,18"
+                                BorderBrush="{DynamicResource SpecularEdgeBrush}" BorderThickness="1">
+                            <Grid>
+                                <Border Background="{DynamicResource AmbientGradientBrush}" Opacity="0.55"/>
+                                <Border CornerRadius="{DynamicResource CornerHero}">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#CC05060C" Offset="0"/>
+                                            <GradientStop Color="#9905060C" Offset="0.6"/>
+                                            <GradientStop Color="#6605060C" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Grid Margin="24,20,26,20">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="164" Height="164" CornerRadius="18" Background="#26000000">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="26" ShadowDepth="8" Opacity="0.4" Color="Black"/>
+                                        </Border.Effect>
+                                        <shell:RoundedArt Width="164" Height="164" Radius="18" DecodeWidth="420" GlyphSize="48"
+                                                          Url="{Binding SelectedPlaylist.ImageUrl}"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="PLAYLIST" Style="{StaticResource OverlineTextStyle}" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="{Binding SelectedPlaylist.Name}" FontFamily="{StaticResource DisplayFont}" FontSize="30"
+                                                   FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"
+                                                   TextTrimming="CharacterEllipsis" MaxHeight="76" Margin="0,5,0,0"/>
+                                        <TextBlock Text="{Binding SelectedPlaylist.Description}" Style="{StaticResource BodySecondaryTextStyle}"
+                                                   FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0" MaxHeight="38" TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding SelectedPlaylist.Description, Converter={StaticResource NullToVis}}"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                            <StackPanel Orientation="Horizontal" Visibility="{Binding SelectedPlaylist.OwnerName, Converter={StaticResource NullToVis}}">
+                                                <TextBlock Text="{Binding SelectedPlaylist.OwnerName}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                <TextBlock Text="  ·  " FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding SelectedPlaylist.TrackCountText}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                            <Button Style="{StaticResource PrimaryButtonStyle}"
+                                                    Command="{Binding PlayPlaylistCommand}" CommandParameter="{Binding SelectedPlaylist}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Play all" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
                         </Border>
 
-                        <!-- Playlist detail -->
-                        <StackPanel Visibility="{Binding IsPlaylistDetail, Converter={StaticResource BoolToVis}}">
-                            <Button Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" Margin="-10,0,0,2"
-                                    Command="{Binding ClosePlaylistCommand}" Padding="10,7">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE72B;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Back to playlists" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Grid Margin="0,8,0,20">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="176" Height="176" CornerRadius="22" Background="#26000000">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.4" Color="Black"/>
-                                    </Border.Effect>
-                                    <shell:RoundedArt Width="176" Height="176" Radius="22" DecodeWidth="420" GlyphSize="52"
-                                                      Url="{Binding SelectedPlaylist.ImageUrl}"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="PLAYLIST" Style="{StaticResource OverlineTextStyle}" Foreground="{DynamicResource AccentBrush}"/>
-                                    <TextBlock Text="{Binding SelectedPlaylist.Name}" FontFamily="{StaticResource DisplayFont}" FontSize="32"
-                                               FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"
-                                               Margin="0,5,0,0"/>
-                                    <TextBlock Text="{Binding SelectedPlaylist.Description}" Style="{StaticResource BodySecondaryTextStyle}"
-                                               FontSize="13.5" TextWrapping="Wrap" Margin="0,8,0,0"
-                                               Visibility="{Binding SelectedPlaylist.Description, Converter={StaticResource NullToVis}}"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                        <StackPanel Orientation="Horizontal" Visibility="{Binding SelectedPlaylist.OwnerName, Converter={StaticResource NullToVis}}">
-                                            <TextBlock Text="{Binding SelectedPlaylist.OwnerName}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                            <TextBlock Text="  ·  " FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"/>
-                                        </StackPanel>
-                                        <TextBlock Text="{Binding SelectedPlaylist.TrackCountText}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                                        <Button Style="{StaticResource PrimaryButtonStyle}"
-                                                Command="{Binding PlayPlaylistCommand}" CommandParameter="{Binding SelectedPlaylist}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center"/>
-                                                <TextBlock Text="Play all" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Grid>
-
+                        <StackPanel Grid.Row="2">
                             <Border Style="{StaticResource SoftCardStyle}" Padding="18,24"
                                     Visibility="{Binding IsPlaylistLoading, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="Loading tracks…" Style="{StaticResource BodySecondaryTextStyle}" HorizontalAlignment="Center"/>
                             </Border>
 
                             <StackPanel Visibility="{Binding IsPlaylistLoading, Converter={StaticResource InvBoolToVis}}">
-                                <ItemsControl ItemsSource="{Binding PlaylistTracks}" AlternationCount="1000"
-                                              Visibility="{Binding PlaylistTracks, Converter={StaticResource CountToVis}}">
-                                    <ItemsControl.ItemTemplate>
+                                <ListBox Style="{StaticResource LibraryListBoxStyle}" AlternationCount="1000"
+                                         ItemsSource="{Binding PlaylistTracks}"
+                                         Visibility="{Binding PlaylistTracks, Converter={StaticResource CountToVis}}">
+                                    <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <shell:TrackRow Track="{Binding}"
-                                                            Index="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType={x:Type ContentPresenter}}}"
+                                                            Index="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}"
                                                             ShowIndex="True"
-                                                            PlayCommand="{Binding DataContext.PlayPlaylistTrackCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"/>
+                                                            PlayCommand="{Binding DataContext.PlayPlaylistTrackCommand, RelativeSource={RelativeSource AncestorType={x:Type ListBox}}}"/>
                                         </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                                 <Border Style="{StaticResource SoftCardStyle}" Padding="22,26" Margin="0,6,0,0"
                                         Visibility="{Binding PlaylistTracks, Converter={StaticResource ZeroToVis}}">
                                     <TextBlock Text="This playlist has no playable tracks that Goatify can show." Style="{StaticResource BodySecondaryTextStyle}"
@@ -164,9 +216,12 @@
                                 </Border>
                             </StackPanel>
                         </StackPanel>
+                    </Grid>
 
-                        <!-- Playlists grid -->
-                        <StackPanel Visibility="{Binding IsPlaylistsGridVisible, Converter={StaticResource BoolToVis}}">
+                    <!-- Playlists grid -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                                  Visibility="{Binding IsPlaylistsGridVisible, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Margin="0,0,8,30">
                             <ItemsControl ItemsSource="{Binding Playlists}" Visibility="{Binding Playlists, Converter={StaticResource CountToVis}}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -191,43 +246,69 @@
                                     </Border>
                                     <TextBlock Text="No playlists yet" Style="{StaticResource H2TextStyle}" HorizontalAlignment="Center" Margin="0,14,0,0"/>
                                     <TextBlock Text="Follow playlists in Spotify or create your own — they will appear here." TextAlignment="Center"
-                                               Style="{StaticResource BodySecondaryTextStyle}" Margin="0,6,0,0"/>
+                                               Style="{StaticResource BodySecondaryTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                     <Button Style="{StaticResource SecondaryButtonStyle}" Content="Refresh library" HorizontalAlignment="Center"
                                             Command="{Binding RefreshCommand}" Margin="0,16,0,0"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+                    </ScrollViewer>
 
-                        <!-- Liked songs -->
-                        <StackPanel Visibility="{Binding IsLikedVisible, Converter={StaticResource BoolToVis}}">
-                            <Grid Margin="0,0,0,8" Visibility="{Binding SavedTracks, Converter={StaticResource CountToVis}}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}">
-                                        <TextBlock Text="&#xEB52;" FontFamily="{StaticResource IconFont}" FontSize="17"
-                                                   Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Liked Songs" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <TextBlock Text="{Binding SavedTracks.Count, StringFormat={}{0} songs}" FontSize="12"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                    <!-- Liked songs -->
+                    <Grid Visibility="{Binding IsLikedVisible, Converter={StaticResource BoolToVis}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="54" Height="54" CornerRadius="15" Background="{DynamicResource AccentGradientBrush}">
+                                <TextBlock Text="&#xEB52;" FontFamily="{StaticResource IconFont}" FontSize="22"
+                                           Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
+                                <TextBlock Text="Liked Songs" FontFamily="{StaticResource DisplayFont}" FontSize="24" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="{Binding SavedTracksCountText}" FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                                        Visibility="{Binding SavedTracks, Converter={StaticResource CountToVis}}">
+                                <Button Style="{StaticResource PrimaryButtonStyle}" Command="{Binding PlayLikedCommand}" ToolTip="Play Liked Songs">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Play" Margin="8,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                </StackPanel>
-                            </Grid>
+                                </Button>
+                                <Button Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Command="{Binding ShuffleLikedCommand}" ToolTip="Shuffle Liked Songs">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE8B1;" FontFamily="{StaticResource IconFont}" FontSize="13" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Shuffle" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
 
-                            <ItemsControl ItemsSource="{Binding SavedTracks}" AlternationCount="1000"
-                                          Visibility="{Binding SavedTracks, Converter={StaticResource CountToVis}}">
-                                <ItemsControl.ItemTemplate>
+                        <Grid Grid.Row="1">
+                            <ListBox Style="{StaticResource LibraryListBoxStyle}" AlternationCount="1000"
+                                     ItemsSource="{Binding SavedTracks}"
+                                     Visibility="{Binding SavedTracks, Converter={StaticResource CountToVis}}">
+                                <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <shell:TrackRow Track="{Binding}"
-                                                        Index="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType={x:Type ContentPresenter}}}"
+                                                        Index="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}"
                                                         ShowIndex="True"
-                                                        PlayCommand="{Binding DataContext.PlaySavedTrackCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"/>
+                                                        PlayCommand="{Binding DataContext.PlaySavedTrackCommand, RelativeSource={RelativeSource AncestorType={x:Type ListBox}}}"/>
                                     </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
 
-                            <Border Style="{StaticResource SoftCardStyle}" Padding="24,28" Margin="0,4,0,0"
+                            <Border Style="{StaticResource SoftCardStyle}" Padding="24,28" Margin="0,4,0,0" VerticalAlignment="Top"
                                     Visibility="{Binding SavedTracks, Converter={StaticResource ZeroToVis}}">
                                 <StackPanel HorizontalAlignment="Center" MaxWidth="420">
                                     <Border Style="{StaticResource LibraryEmptyIconStyle}">
@@ -237,38 +318,45 @@
                                     <TextBlock Text="Songs you like will show up here" Style="{StaticResource H2TextStyle}" HorizontalAlignment="Center"
                                                Margin="0,14,0,0" TextAlignment="Center"/>
                                     <TextBlock Text="Tap the heart on any song in Goatify, or like tracks in Spotify, to build your collection." TextAlignment="Center"
-                                               Style="{StaticResource BodySecondaryTextStyle}" Margin="0,6,0,0"/>
+                                               Style="{StaticResource BodySecondaryTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- Recently played -->
+                    <Grid Visibility="{Binding IsRecentVisible, Converter={StaticResource BoolToVis}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Border Width="54" Height="54" CornerRadius="15" Background="{DynamicResource AccentSoftBrush}">
+                                <TextBlock Text="&#xE81C;" FontFamily="{StaticResource IconFont}" FontSize="22"
+                                           Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="Recently played" FontFamily="{StaticResource DisplayFont}" FontSize="24" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="The last tracks that played on your account." FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
                         </StackPanel>
 
-                        <!-- Recently played -->
-                        <StackPanel Visibility="{Binding IsRecentVisible, Converter={StaticResource BoolToVis}}">
-                            <Grid Margin="0,0,0,8" Visibility="{Binding RecentlyPlayed, Converter={StaticResource CountToVis}}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}">
-                                        <TextBlock Text="&#xE81C;" FontFamily="{StaticResource IconFont}" FontSize="17"
-                                                   Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Recently played" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <TextBlock Text="The last tracks that played on your account." FontSize="12"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Grid>
-
-                            <ItemsControl ItemsSource="{Binding RecentlyPlayed}" Visibility="{Binding RecentlyPlayed, Converter={StaticResource CountToVis}}">
-                                <ItemsControl.ItemTemplate>
+                        <Grid Grid.Row="1">
+                            <ListBox Style="{StaticResource LibraryListBoxStyle}"
+                                     ItemsSource="{Binding RecentlyPlayed}"
+                                     Visibility="{Binding RecentlyPlayed, Converter={StaticResource CountToVis}}">
+                                <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <shell:TrackRow Track="{Binding}"
-                                                        PlayCommand="{Binding DataContext.PlayRecentTrackCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"/>
+                                                        PlayCommand="{Binding DataContext.PlayRecentTrackCommand, RelativeSource={RelativeSource AncestorType={x:Type ListBox}}}"/>
                                     </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
 
-                            <Border Style="{StaticResource SoftCardStyle}" Padding="24,28" Margin="0,4,0,0"
+                            <Border Style="{StaticResource SoftCardStyle}" Padding="24,28" Margin="0,4,0,0" VerticalAlignment="Top"
                                     Visibility="{Binding RecentlyPlayed, Converter={StaticResource ZeroToVis}}">
                                 <StackPanel HorizontalAlignment="Center" MaxWidth="420">
                                     <Border Style="{StaticResource LibraryEmptyIconStyle}">
@@ -277,12 +365,12 @@
                                     </Border>
                                     <TextBlock Text="Nothing played yet" Style="{StaticResource H2TextStyle}" HorizontalAlignment="Center" Margin="0,14,0,0"/>
                                     <TextBlock Text="Once you listen to something on Spotify with your account, it will show up here." TextAlignment="Center"
-                                               Style="{StaticResource BodySecondaryTextStyle}" Margin="0,6,0,0"/>
+                                               Style="{StaticResource BodySecondaryTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
-                        </StackPanel>
-                    </StackPanel>
-                </ScrollViewer>
+                        </Grid>
+                    </Grid>
+                </Grid>
             </Grid>
         </Grid>
     </Grid>

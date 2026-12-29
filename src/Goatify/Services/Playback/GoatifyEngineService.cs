@@ -13,6 +13,12 @@ namespace Goatify.Services.Playback;
 /// </summary>
 public sealed class GoatifyEngineService : IDisposable
 {
+    private const int StartupProbeMs = 2200;
+
+    private sealed record EngineSignal(bool Exited, int ExitCode, bool Rejected, string? Detail);
+
+    private sealed record LaunchOutcome(bool Ok, bool Rejected, string? Error, int ExitCode);
+
     private readonly SettingsService _settings;
     private readonly SpotifyAuthService _auth;
     private readonly SpotifyApiClient _api;
@@ -24,6 +30,7 @@ public sealed class GoatifyEngineService : IDisposable
     private PcmAudioOutput? _audio;
     private CancellationTokenSource? _runCts;
     private Task? _stderrTask;
+    private TaskCompletionSource<EngineSignal>? _startupSignal;
     private bool _disposed;
     private string? _runningDeviceName;
 
@@ -43,6 +50,9 @@ public sealed class GoatifyEngineService : IDisposable
     public string StatusText { get; private set; } = "Engine stopped";
     public string? LastError { get; private set; }
     public bool LastStartFailed { get; private set; }
+
+    /// <summary>True when Spotify explicitly rejected the engine's sign-in credentials.</summary>
+    public bool AuthRejected { get; private set; }
 
     public event EventHandler? StatusChanged;
 
@@ -98,6 +108,13 @@ public sealed class GoatifyEngineService : IDisposable
         try { StatusChanged?.Invoke(this, EventArgs.Empty); } catch (Exception ex) { Log.Warn("Engine status handler failed", ex); }
     }
 
+    private void Fail(string error, string status)
+    {
+        LastStartFailed = true;
+        LastError = error;
+        SetStatus(status, error);
+    }
+
     /// <summary>Starts the engine when a Spotify account is signed in. Returns true when the process is running.</summary>
     public async Task<bool> StartAsync(CancellationToken ct = default)
     {
@@ -106,149 +123,80 @@ public sealed class GoatifyEngineService : IDisposable
         try
         {
             if (_disposed) return false;
+
+            var deviceName = DeviceName;
             if (IsRunning)
             {
-                if (string.Equals(_runningDeviceName, DeviceName, StringComparison.Ordinal)) return true;
+                if (string.Equals(_runningDeviceName, deviceName, StringComparison.Ordinal)) return true;
                 await StopCoreAsync().ConfigureAwait(false);
             }
 
             LastStartFailed = false;
+            AuthRejected = false;
             LastError = null;
 
             if (!_auth.IsAuthenticated)
             {
-                LastError = "Sign in with Spotify to start the Goatify engine.";
-                SetStatus("Engine stopped", LastError);
+                Fail("Sign in with Spotify to start the Goatify engine.", "Engine stopped");
                 return false;
             }
 
             if (!File.Exists(EnginePath))
             {
-                LastStartFailed = true;
-                LastError = "The Goatify audio engine was not found. Reinstall the app.";
-                SetStatus("Engine missing", LastError);
+                Fail("The Goatify audio engine was not found. Reinstall the app.", "Engine missing");
                 Log.Error($"Engine binary not found at {EnginePath}");
                 return false;
             }
 
             Directory.CreateDirectory(CacheDirectory);
-            var hasCache = HasCachedCredentials;
-            string? accessToken = null;
-            if (!hasCache)
+            var hadCache = HasCachedCredentials;
+
+            for (var attempt = 0; attempt < 2; attempt++)
             {
-                try
+                var useCache = attempt == 0 && hadCache;
+                string? accessToken = null;
+                if (!useCache)
                 {
-                    accessToken = await _auth.GetAccessTokenAsync(false, ct).ConfigureAwait(false);
+                    try
+                    {
+                        accessToken = await _auth.GetAccessTokenAsync(false, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Log.Warn("Could not get a Spotify token for the engine", ex);
+                    }
+                    if (string.IsNullOrWhiteSpace(accessToken))
+                    {
+                        Fail("Spotify sign-in is needed before the engine can connect.", "Sign in to play");
+                        return false;
+                    }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    Log.Warn("Could not get a Spotify token for the engine", ex);
-                }
-                if (string.IsNullOrWhiteSpace(accessToken))
-                {
-                    LastStartFailed = true;
-                    LastError = "Spotify sign-in is needed before the engine can connect.";
-                    SetStatus("Sign in to play", LastError);
-                    return false;
-                }
-            }
 
-            var deviceName = DeviceName;
-            var psi = new ProcessStartInfo
-            {
-                FileName = EnginePath,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = false,
-                WorkingDirectory = Path.GetDirectoryName(EnginePath) ?? AppContext.BaseDirectory
-            };
-            psi.ArgumentList.Add("--name");
-            psi.ArgumentList.Add(deviceName);
-            psi.ArgumentList.Add("--backend");
-            psi.ArgumentList.Add("pipe");
-            psi.ArgumentList.Add("--format");
-            psi.ArgumentList.Add("S16");
-            psi.ArgumentList.Add("--bitrate");
-            psi.ArgumentList.Add(NormalizeBitrate(_settings.Settings.AudioQualityKbps));
-            psi.ArgumentList.Add("--device-type");
-            psi.ArgumentList.Add("computer");
-            psi.ArgumentList.Add("--disable-discovery");
-            psi.ArgumentList.Add("--cache");
-            psi.ArgumentList.Add(CacheDirectory);
-            psi.ArgumentList.Add("--initial-volume");
-            psi.ArgumentList.Add("70");
-            psi.ArgumentList.Add("--volume-ctrl");
-            psi.ArgumentList.Add("log");
-            if (_settings.Settings.AudioNormalization)
-            {
-                psi.ArgumentList.Add("--enable-volume-normalisation");
-            }
-            // Keep the access token out of the command line and logs. librespot reads this env var.
-            if (!string.IsNullOrWhiteSpace(accessToken))
-            {
-                psi.Environment["LIBRESPOT_ACCESS_TOKEN"] = accessToken;
-            }
+                var outcome = await LaunchAsync(deviceName, accessToken, hadCache, ct).ConfigureAwait(false);
+                if (outcome.Ok) return true;
 
-            Process process;
-            try
-            {
-                process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-                process.Exited += OnProcessExited;
-                if (!process.Start())
-                {
-                    LastStartFailed = true;
-                    LastError = "The Goatify engine did not start.";
-                    SetStatus("Engine error", LastError);
-                    process.Dispose();
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                LastStartFailed = true;
-                LastError = "The Goatify engine could not start: " + ex.Message;
-                SetStatus("Engine error", LastError);
-                Log.Error("Could not start the Goatify engine", ex);
-                return false;
-            }
-
-            var runCts = new CancellationTokenSource();
-            var audio = new PcmAudioOutput();
-            var stdout = process.StandardOutput.BaseStream;
-            if (!audio.Start(stdout, runCts.Token))
-            {
-                // No audio device (for example a remote session). Drain PCM so the engine stays connected.
-                Log.Warn($"Engine audio output unavailable: {audio.LastError ?? "unknown error"}");
-                _ = Task.Run(() => DrainAsync(stdout, runCts.Token));
-            }
-
-            lock (_sync)
-            {
-                _process = process;
-                _audio = audio;
-                _runCts = runCts;
-                _runningDeviceName = deviceName;
-            }
-            _stderrTask = Task.Run(() => ReadEngineLogAsync(process, accessToken, runCts.Token));
-            DeviceId = null;
-            SetStatus("Engine starting");
-
-            // Catch an immediate crash (expired credentials, missing token scope, etc.).
-            await Task.Delay(900).ConfigureAwait(false);
-            if (process.HasExited)
-            {
-                LastStartFailed = true;
-                LastError = "The Goatify engine could not sign in to Spotify. Reconnect your account in Settings, then try again.";
                 await StopCoreAsync().ConfigureAwait(false);
-                SetStatus("Engine error", LastError);
-                Log.Warn($"Goatify engine exited right after start with code {SafeExitCode(process)}.");
+
+                if (outcome.Rejected && attempt == 0 && hadCache)
+                {
+                    // Cached player credentials can go stale (password change, revoked app, account switch).
+                    Log.Warn("The Goatify engine rejected its cached credentials. Clearing the cache and retrying with a fresh token.");
+                    DeleteCache();
+                    continue;
+                }
+
+                if (outcome.Rejected)
+                {
+                    DeleteCache();
+                    AuthRejected = true;
+                    Fail("Spotify rejected the player sign-in. Disconnect, then connect your Spotify account again in Settings.", "Engine error");
+                    return false;
+                }
+
+                Fail(outcome.Error ?? "The Goatify engine stopped right after starting. Try again.", "Engine error");
                 return false;
             }
-
-            Log.Info($"Goatify engine started (device \"{deviceName}\", {NormalizeBitrate(_settings.Settings.AudioQualityKbps)} kbps, cached login: {hasCache}).");
-            return true;
+            return false;
         }
         catch (OperationCanceledException)
         {
@@ -258,6 +206,117 @@ public sealed class GoatifyEngineService : IDisposable
         {
             _lifecycle.Release();
         }
+    }
+
+    private ProcessStartInfo BuildStartInfo(string deviceName, string? accessToken)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = EnginePath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = false,
+            WorkingDirectory = Path.GetDirectoryName(EnginePath) ?? AppContext.BaseDirectory
+        };
+        psi.ArgumentList.Add("--name");
+        psi.ArgumentList.Add(deviceName);
+        psi.ArgumentList.Add("--backend");
+        psi.ArgumentList.Add("pipe");
+        psi.ArgumentList.Add("--format");
+        psi.ArgumentList.Add("S16");
+        psi.ArgumentList.Add("--bitrate");
+        psi.ArgumentList.Add(NormalizeBitrate(_settings.Settings.AudioQualityKbps));
+        psi.ArgumentList.Add("--device-type");
+        psi.ArgumentList.Add("computer");
+        psi.ArgumentList.Add("--disable-discovery");
+        psi.ArgumentList.Add("--cache");
+        psi.ArgumentList.Add(CacheDirectory);
+        psi.ArgumentList.Add("--initial-volume");
+        psi.ArgumentList.Add("70");
+        psi.ArgumentList.Add("--volume-ctrl");
+        psi.ArgumentList.Add("log");
+        if (_settings.Settings.AudioNormalization)
+        {
+            psi.ArgumentList.Add("--enable-volume-normalisation");
+        }
+        // Keep the access token out of the command line and logs. librespot reads this env var.
+        if (!string.IsNullOrWhiteSpace(accessToken))
+        {
+            psi.Environment["LIBRESPOT_ACCESS_TOKEN"] = accessToken;
+        }
+        return psi;
+    }
+
+    private async Task<LaunchOutcome> LaunchAsync(string deviceName, string? accessToken, bool usedCache, CancellationToken ct)
+    {
+        var psi = BuildStartInfo(deviceName, accessToken);
+        var signal = new TaskCompletionSource<EngineSignal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Process process;
+        try
+        {
+            lock (_sync) _startupSignal = signal;
+            process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            process.Exited += OnProcessExited;
+            if (!process.Start())
+            {
+                process.Dispose();
+                return new LaunchOutcome(false, false, "The Goatify engine did not start.", -1);
+            }
+        }
+        catch (Exception ex)
+        {
+            lock (_sync) _startupSignal = null;
+            Log.Error("Could not start the Goatify engine", ex);
+            return new LaunchOutcome(false, false, "The Goatify engine could not start: " + ex.Message, -1);
+        }
+
+        var runCts = new CancellationTokenSource();
+        var audio = new PcmAudioOutput();
+        var stdout = process.StandardOutput.BaseStream;
+        if (!audio.Start(stdout, runCts.Token))
+        {
+            // No audio device (for example a remote session). Drain PCM so the engine stays connected.
+            Log.Warn($"Engine audio output unavailable: {audio.LastError ?? "unknown error"}");
+            _ = Task.Run(() => DrainAsync(stdout, runCts.Token));
+        }
+
+        lock (_sync)
+        {
+            _process = process;
+            _audio = audio;
+            _runCts = runCts;
+            _runningDeviceName = deviceName;
+        }
+        _stderrTask = Task.Run(() => ReadEngineLogAsync(process, accessToken, signal, runCts.Token));
+        DeviceId = null;
+        SetStatus("Engine starting");
+
+        try
+        {
+            var completed = await Task.WhenAny(signal.Task, Task.Delay(StartupProbeMs, ct)).ConfigureAwait(false);
+            if (completed == signal.Task)
+            {
+                var s = await signal.Task.ConfigureAwait(false);
+                Log.Warn($"Goatify engine failed during startup (exited: {s.Exited}, code: {s.ExitCode}, rejected: {s.Rejected}).");
+                return new LaunchOutcome(false, s.Rejected,
+                    s.Rejected ? null : $"The Goatify engine stopped during startup (code {s.ExitCode}).", s.ExitCode);
+            }
+            ct.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException)
+        {
+            return new LaunchOutcome(false, false, "Engine start was canceled.", -1);
+        }
+
+        lock (_sync)
+        {
+            if (ReferenceEquals(_startupSignal, signal)) _startupSignal = null;
+        }
+
+        Log.Info($"Goatify engine started (device \"{deviceName}\", {NormalizeBitrate(_settings.Settings.AudioQualityKbps)} kbps, cached login: {usedCache}).");
+        return new LaunchOutcome(true, false, null, 0);
     }
 
     /// <summary>Waits until the engine's Connect device shows up in the Spotify account and returns its id.</summary>
@@ -284,9 +343,11 @@ public sealed class GoatifyEngineService : IDisposable
                 try
                 {
                     var devices = await _api.GetDevicesAsync(ct).ConfigureAwait(false);
-                    var match = devices.FirstOrDefault(d =>
+                    // If two PCs share a device name, prefer the one Spotify already marks as active.
+                    var matches = devices.Where(d =>
                         !string.IsNullOrWhiteSpace(d.Id) &&
-                        string.Equals((d.Name ?? "").Trim(), wantedName, StringComparison.OrdinalIgnoreCase));
+                        string.Equals((d.Name ?? "").Trim(), wantedName, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var match = matches.FirstOrDefault(d => d.IsActive) ?? matches.FirstOrDefault();
                     if (match != null)
                     {
                         DeviceId = match.Id;
@@ -303,7 +364,6 @@ public sealed class GoatifyEngineService : IDisposable
                 }
                 catch (SpotifyApiException ex) when (ex.StatusCode is 401 or 403)
                 {
-                    // Token or account problem; polling again will not help until re-auth.
                     LastError = string.IsNullOrWhiteSpace(ex.FriendlyMessage) ? ex.Message : ex.FriendlyMessage;
                     SetStatus("Sign in to play", LastError);
                     return null;
@@ -317,12 +377,12 @@ public sealed class GoatifyEngineService : IDisposable
                     }
                 }
 
-                await Task.Delay(650, ct).ConfigureAwait(false);
+                await Task.Delay(500, ct).ConfigureAwait(false);
             }
 
             if (IsRunning && !ct.IsCancellationRequested)
             {
-                LastError = "The Goatify engine is still connecting. Make sure Spotify Premium is active, then try again.";
+                LastError = "The Goatify player is still connecting. Make sure Spotify Premium is active, then try again.";
                 SetStatus("Engine not ready", LastError);
             }
             return DeviceId;
@@ -369,6 +429,7 @@ public sealed class GoatifyEngineService : IDisposable
             _audio = null;
             _runCts = null;
             _runningDeviceName = null;
+            _startupSignal = null;
         }
 
         DeviceId = null;
@@ -382,7 +443,7 @@ public sealed class GoatifyEngineService : IDisposable
             process.Exited -= OnProcessExited;
             try
             {
-                if (!process.HasExited)
+                if (!SafeHasExited(process))
                 {
                     process.Kill(entireProcessTree: true);
                     using var waitCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -411,28 +472,43 @@ public sealed class GoatifyEngineService : IDisposable
         if (sender is not Process process) return;
         PcmAudioOutput? audio;
         CancellationTokenSource? cts;
+        TaskCompletionSource<EngineSignal>? signal;
         lock (_sync)
         {
-            if (!ReferenceEquals(_process, process)) return;
+            if (!ReferenceEquals(_process, process))
+            {
+                // The process exited while StartAsync still owned it: only release the waiter.
+                _startupSignal?.TrySetResult(new EngineSignal(true, SafeExitCode(process), false, null));
+                return;
+            }
             _process = null;
             audio = _audio;
             _audio = null;
             cts = _runCts;
             _runCts = null;
             _runningDeviceName = null;
+            signal = _startupSignal;
+            _startupSignal = null;
         }
 
         DeviceId = null;
-        try { cts?.Cancel(); } catch { }
-        try { process.Exited -= OnProcessExited; } catch { }
         var code = SafeExitCode(process);
+        try { process.Exited -= OnProcessExited; } catch { }
         try { process.Dispose(); } catch { }
+        try { cts?.Cancel(); } catch { }
         if (audio != null)
         {
             try { audio.Stop(); } catch { }
             try { audio.Dispose(); } catch { }
         }
         cts?.Dispose();
+
+        if (signal != null)
+        {
+            // StartAsync is waiting for this and reports the failure itself.
+            signal.TrySetResult(new EngineSignal(true, code, false, null));
+            return;
+        }
 
         if (!_disposed)
         {
@@ -471,9 +547,23 @@ public sealed class GoatifyEngineService : IDisposable
         _ => "160"
     };
 
+    private static bool SafeHasExited(Process process)
+    {
+        try { return process.HasExited; } catch { return true; }
+    }
+
     private static int SafeExitCode(Process process)
     {
         try { return process.ExitCode; } catch { return -1; }
+    }
+
+    private static bool IsRejectedLine(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return false;
+        return line.Contains("could not initialize spirc", StringComparison.OrdinalIgnoreCase) ||
+               line.Contains("INVALID_CREDENTIALS", StringComparison.OrdinalIgnoreCase) ||
+               line.Contains("Login request was denied", StringComparison.OrdinalIgnoreCase) ||
+               line.Contains("BadCredentials", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task DrainAsync(Stream stream, CancellationToken ct)
@@ -490,7 +580,7 @@ public sealed class GoatifyEngineService : IDisposable
         catch { /* Stream closed. */ }
     }
 
-    private async Task ReadEngineLogAsync(Process process, string? secret, CancellationToken ct)
+    private async Task ReadEngineLogAsync(Process process, string? secret, TaskCompletionSource<EngineSignal>? signal, CancellationToken ct)
     {
         var logDir = Path.Combine(_settings.DataDirectory, "logs");
         var logPath = Path.Combine(logDir, "engine.log");
@@ -505,6 +595,13 @@ public sealed class GoatifyEngineService : IDisposable
                 if (line.Length == 0) continue;
                 var safe = line.Length > 500 ? line[..500] : line;
                 if (!string.IsNullOrEmpty(secret)) safe = safe.Replace(secret, "***", StringComparison.Ordinal);
+
+                if (IsRejectedLine(safe))
+                {
+                    Log.Warn($"Goatify engine sign-in was rejected: {safe}");
+                    signal?.TrySetResult(new EngineSignal(false, -1, true, safe));
+                }
+
                 try
                 {
                     var info = new FileInfo(logPath);

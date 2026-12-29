@@ -74,6 +74,15 @@ public sealed class DeviceInfo
     };
 }
 
+/// <summary>One page of a Spotify list endpoint.</summary>
+public sealed class PagedResult<T>
+{
+    public List<T> Items { get; init; } = new();
+    public int Total { get; init; }
+    public int NextOffset { get; init; }
+    public bool HasMore { get; init; }
+}
+
 public sealed class SearchResults
 {
     public List<Track> Tracks { get; set; } = new();

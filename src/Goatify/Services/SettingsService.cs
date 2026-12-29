@@ -74,12 +74,15 @@ public sealed class SettingsService
         if (string.IsNullOrWhiteSpace(Settings.SidebarMode)) Settings.SidebarMode = "expanded";
         if (string.IsNullOrWhiteSpace(Settings.PlayerLayout)) Settings.PlayerLayout = "floating";
         if (string.IsNullOrWhiteSpace(Settings.FontChoice)) Settings.FontChoice = "segoe-variable";
-        if (string.IsNullOrWhiteSpace(Settings.EngineDeviceName)) Settings.EngineDeviceName = "Goatify";
+        if (string.IsNullOrWhiteSpace(Settings.EngineDeviceName) ||
+            string.Equals(Settings.EngineDeviceName.Trim(), "Goatify", StringComparison.OrdinalIgnoreCase))
+        {
+            Settings.EngineDeviceName = AppSettings.DefaultDeviceName();
+        }
         if (Settings.AudioQualityKbps is not (96 or 160 or 320)) Settings.AudioQualityKbps = 160;
         Settings.GlassOpacity = Math.Clamp(Settings.GlassOpacity, 0.35, 0.92);
         Settings.GlassBlur = Math.Clamp(Settings.GlassBlur, 0, 48);
         Settings.CornerScale = Math.Clamp(Settings.CornerScale, 0.5, 1.5);
-        Settings.SpotifyClientId = Settings.SpotifyClientId?.Trim();
     }
 
     public void Save()

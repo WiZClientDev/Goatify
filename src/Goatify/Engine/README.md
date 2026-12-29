@@ -11,8 +11,9 @@ Windows x64, built with the `pipe` and `subprocess` audio backends only.
   `e4142e350b7e33b1feb657a1fc160665173cebcd8c3611400a33abf142348271`
 
 Goatify starts the engine with an access token in the `LIBRESPOT_ACCESS_TOKEN`
-environment variable (never on the command line and never in logs) and these
-arguments:
+Goatify gets that token from its Spotify pairing sign-in (you enter a code at
+<https://spotify.com/pair> in the app) and refreshes it before each start.
+Goatify starts the engine with these arguments:
 
 ```
 --backend pipe --format S16 --bitrate <96|160|320>
