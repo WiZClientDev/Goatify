@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -37,9 +38,15 @@ public sealed class SpotifyApiClient
 {
     private const string BaseUrl = "https://api.spotify.com/v1/";
 
+    // Every Web API request (all pages, polling, commands) shares one spacing gate so the whole
+    // app stays well inside Spotify's request budget for personal apps.
+    private const int MinRequestSpacingMs = 350;
+
     private static readonly HttpClient Http = CreateHttpClient();
 
     private readonly SpotifyAuthService _auth;
+    private readonly SemaphoreSlim _paceGate = new(1, 1);
+    private long _lastRequestTimestamp;
 
     public SpotifyApiClient(SpotifyAuthService auth, ArtworkService artwork, SettingsService settings)
     {
@@ -570,6 +577,8 @@ public sealed class SpotifyApiClient
                 request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
             }
 
+            await PaceAsync(ct).ConfigureAwait(false);
+
             HttpResponseMessage response;
             try
             {
@@ -638,6 +647,25 @@ public sealed class SpotifyApiClient
 
                 throw CreateApiException(response.StatusCode, text);
             }
+        }
+    }
+
+    private async Task PaceAsync(CancellationToken ct)
+    {
+        await _paceGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_lastRequestTimestamp != 0)
+            {
+                var elapsedMs = (Stopwatch.GetTimestamp() - _lastRequestTimestamp) * 1000.0 / Stopwatch.Frequency;
+                var waitMs = MinRequestSpacingMs - elapsedMs;
+                if (waitMs > 0) await Task.Delay(TimeSpan.FromMilliseconds(waitMs), ct).ConfigureAwait(false);
+            }
+            _lastRequestTimestamp = Stopwatch.GetTimestamp();
+        }
+        finally
+        {
+            _paceGate.Release();
         }
     }
 

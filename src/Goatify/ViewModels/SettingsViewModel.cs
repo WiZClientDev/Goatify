@@ -312,6 +312,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             if (_spotifyClientId == next) return;
             _spotifyClientId = next;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowClientIdHint));
             _settings.Update(s => s.SpotifyClientId = next);
             RaiseBusyProperties();
         }
@@ -390,7 +391,10 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     public string ConnectButtonText => _isConnecting && !_isWaitingForBrowser ? "Waiting for you…" : "Link player";
     public string LibraryButtonText => _isWaitingForBrowser ? "Waiting in your browser…" : "Log in with browser";
     public bool CanConnect => !IsBusy && !IsDemoMode && !HasPlaybackLink;
-    public bool CanConnectLibrary => !IsBusy && !IsDemoMode && SpotifyAuthService.LooksLikeClientId(SpotifyClientId);
+    public bool CanConnectLibrary => !IsBusy && !IsDemoMode && !HasLibraryAccess;
+
+    /// <summary>Shows a short hint when the typed Client ID cannot be right (too long or not hexadecimal).</summary>
+    public bool ShowClientIdHint => NeedsLibraryLogin && _spotifyClientId.Length >= 20 && !SpotifyAuthService.LooksLikeClientId(_spotifyClientId);
     public bool CanDisconnect => IsConnected && !IsBusy && !IsDemoMode;
 
     public async Task OnViewLoadedAsync()
@@ -702,6 +706,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasLibraryAccess));
         OnPropertyChanged(nameof(NeedsLibraryLogin));
         OnPropertyChanged(nameof(NeedsPlaybackLink));
+        OnPropertyChanged(nameof(ShowClientIdHint));
         RaiseBusyProperties();
     }
 

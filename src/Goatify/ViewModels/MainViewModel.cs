@@ -576,7 +576,9 @@ public sealed class MainViewModel : ObservableObject
                 if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
                 await Task.Delay(300);
                 if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
-                var page = await _services.Spotify.GetPlaylistTracksPageAsync(playlist.Id, next, 50);
+                var page = await WithRateLimitRetryAsync(
+                    () => _services.Spotify.GetPlaylistTracksPageAsync(playlist.Id, next, 50),
+                    () => version == _playlistLoadVersion && _selectedPlaylist?.Id == playlist.Id);
                 if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
                 if (page.Items.Count == 0) break;
                 // Append in place so the list keeps its scroll position while more songs arrive.
@@ -586,6 +588,12 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
+        }
+        catch (SpotifyApiException ex) when (ex.IsQuotaExceeded)
+        {
+            Log.Warn("Playlist tracks stopped: Spotify app quota reached", ex);
+            if (version == _playlistLoadVersion && _selectedPlaylist?.Id == playlist.Id)
+                ShowToast("Spotify's limit for your app is reached for now. Some songs in this playlist did not load yet. Try again later.");
         }
         catch (Exception ex)
         {
@@ -895,7 +903,9 @@ public sealed class MainViewModel : ObservableObject
             {
                 await Task.Delay(350);
                 if (version != _loadVersion) return;
-                var page = await _services.Spotify.GetSavedTracksPageAsync(next, 50);
+                var page = await WithRateLimitRetryAsync(
+                    () => _services.Spotify.GetSavedTracksPageAsync(next, 50),
+                    () => version == _loadVersion);
                 if (version != _loadVersion) return;
                 var totalBefore = _savedTracksTotal;
                 if (page.Total > 0) _savedTracksTotal = page.Total;
@@ -920,6 +930,12 @@ public sealed class MainViewModel : ObservableObject
         catch (OperationCanceledException)
         {
         }
+        catch (SpotifyApiException ex) when (ex.IsQuotaExceeded)
+        {
+            Log.Warn("Loading more Liked Songs stopped: Spotify app quota reached", ex);
+            if (version == _loadVersion)
+                HomeError = "Spotify's limit for your app is reached for now. Some liked songs did not load yet. Try again later.";
+        }
         catch (Exception ex)
         {
             Log.Warn("Loading more Liked Songs failed", ex);
@@ -942,7 +958,9 @@ public sealed class MainViewModel : ObservableObject
             {
                 await Task.Delay(300);
                 if (version != _loadVersion) return;
-                var page = await _services.Spotify.GetPlaylistsPageAsync(next, 50);
+                var page = await WithRateLimitRetryAsync(
+                    () => _services.Spotify.GetPlaylistsPageAsync(next, 50),
+                    () => version == _loadVersion);
                 if (version != _loadVersion) return;
                 var added = 0;
                 foreach (var playlist in page.Items)
@@ -964,9 +982,35 @@ public sealed class MainViewModel : ObservableObject
         catch (OperationCanceledException)
         {
         }
+        catch (SpotifyApiException ex) when (ex.IsQuotaExceeded)
+        {
+            Log.Warn("Loading more playlists stopped: Spotify app quota reached", ex);
+            if (version == _loadVersion)
+                HomeError = "Spotify's limit for your app is reached for now. Some playlists did not load yet. Try again later.";
+        }
         catch (Exception ex)
         {
             Log.Warn("Loading more playlists failed", ex);
+        }
+    }
+
+    /// <summary>Waits out a short Spotify rate limit and repeats the same page instead of ending the list early.</summary>
+    private static async Task<T> WithRateLimitRetryAsync<T>(Func<Task<T>> call, Func<bool> stillWanted)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await call();
+            }
+            catch (SpotifyApiException ex) when (ex.StatusCode == 429 && !ex.IsQuotaExceeded && attempt < 3)
+            {
+                if (!stillWanted()) throw new OperationCanceledException();
+                var wait = TimeSpan.FromSeconds(Math.Clamp(ex.RetryAfterSeconds, 1, 30));
+                Log.Info($"Spotify asked Goatify to slow down; waiting {wait.TotalSeconds:0} s before the next page.");
+                await Task.Delay(wait);
+                if (!stillWanted()) throw new OperationCanceledException();
+            }
         }
     }
 

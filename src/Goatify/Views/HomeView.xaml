@@ -357,7 +357,7 @@
                                             Content="See what is inside" Margin="10,0,0,0"
                                             Command="{Binding NavigateCommand}" CommandParameter="Settings"/>
                                 </StackPanel>
-                                <TextBlock Text="Only Spotify Premium is needed. Goatify shows a short code — enter it on spotify.com/pair and you are done."
+                                <TextBlock Text="Only Spotify Premium is needed. Log in to your library in the browser, link the built-in player with a code once, and play inside Goatify."
                                            Style="{StaticResource CaptionTextStyle}" Margin="2,14,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
 
@@ -418,8 +418,8 @@
                 <!-- Setup steps -->
                 <Border Style="{StaticResource CardBorderStyle}" Padding="24" Margin="0,18,0,0">
                     <StackPanel>
-                        <TextBlock Text="Connect in two steps" Style="{StaticResource H2TextStyle}" FontSize="19"/>
-                        <TextBlock Text="No developer app. No Client ID. No Spotify password." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,3,0,0"/>
+                        <TextBlock Text="Connect once, then play inside Goatify" Style="{StaticResource H2TextStyle}" FontSize="19"/>
+                        <TextBlock Text="Your library logs in through your browser with your own free Spotify app. Then you link the built-in player with a pairing code. No Spotify password, no desktop app." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,3,0,0" TextWrapping="Wrap"/>
 
                         <Grid Margin="0,18,0,0">
                             <Grid.ColumnDefinitions>
@@ -434,8 +434,8 @@
                                 <Border Style="{StaticResource StepBadgeStyle}">
                                     <TextBlock Text="1" Style="{StaticResource StepNumberStyle}"/>
                                 </Border>
-                                <TextBlock Text="Press Connect" Style="{StaticResource H3TextStyle}" FontSize="15" Margin="0,10,0,0"/>
-                                <TextBlock Text="Goatify shows a short pairing code and opens spotify.com/pair in your browser."
+                                <TextBlock Text="Open Settings" Style="{StaticResource H3TextStyle}" FontSize="15" Margin="0,10,0,0"/>
+                                <TextBlock Text="Create a free Spotify app, paste its Client ID and log in with your browser once. Goatify shows the exact link to add."
                                            Style="{StaticResource BodySecondaryTextStyle}" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="18"/>
                             </StackPanel>
 
@@ -446,8 +446,8 @@
                                 <Border Style="{StaticResource StepBadgeStyle}">
                                     <TextBlock Text="2" Style="{StaticResource StepNumberStyle}"/>
                                 </Border>
-                                <TextBlock Text="Enter the code" Style="{StaticResource H3TextStyle}" FontSize="15" Margin="0,10,0,0"/>
-                                <TextBlock Text="Type the code on Spotify and approve Goatify. Use a Premium account for playback."
+                                <TextBlock Text="Link the player" Style="{StaticResource H3TextStyle}" FontSize="15" Margin="0,10,0,0"/>
+                                <TextBlock Text="Press Link player. Goatify shows a short pairing code and opens spotify.com/pair in your browser."
                                            Style="{StaticResource BodySecondaryTextStyle}" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="18"/>
                             </StackPanel>
 
@@ -459,7 +459,7 @@
                                     <TextBlock Text="3" Style="{StaticResource StepNumberStyle}"/>
                                 </Border>
                                 <TextBlock Text="Press play" Style="{StaticResource H3TextStyle}" FontSize="15" Margin="0,10,0,0"/>
-                                <TextBlock Text="Your Liked Songs, playlists and top tracks load here. Playback runs inside Goatify."
+                                <TextBlock Text="Approve Goatify on Spotify. Your Liked Songs, playlists and top tracks load here and playback runs inside Goatify."
                                            Style="{StaticResource BodySecondaryTextStyle}" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="18"/>
                             </StackPanel>
                         </Grid>

@@ -79,7 +79,7 @@ public sealed class SpotifyAuthService : IDisposable
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly SettingsService _settings;
+    private readonly object _persistLock = new();
     private readonly string _sessionPath;
     private readonly HttpClient _http;
 
@@ -109,7 +109,7 @@ public sealed class SpotifyAuthService : IDisposable
 
     public SpotifyAuthService(SettingsService settings, string dataDirectory)
     {
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        ArgumentNullException.ThrowIfNull(settings);
         if (string.IsNullOrWhiteSpace(dataDirectory))
             throw new ArgumentException("A data directory is required.", nameof(dataDirectory));
 
@@ -687,7 +687,7 @@ public sealed class SpotifyAuthService : IDisposable
         Log.Warn($"Spotify library token exchange failed with HTTP {(int)response.StatusCode} ({error}).");
         throw new SpotifyPairingException(error switch
         {
-            "invalid_client" => "Spotify does not know this Client ID. Copy the Client ID from your Spotify app again.",
+            "invalid_client" => "Spotify does not know this Client ID. Copy the Client ID (not the Client Secret) from your Spotify app again.",
             "invalid_grant" or "access_denied" => "Spotify did not accept the login. Check that the app lists http://127.0.0.1:8989/login as a Redirect URI, then try again.",
             "invalid_scope" => "Spotify rejected the requested permissions for this app. Try again in a moment.",
             _ when (int)response.StatusCode == 429 => "Spotify is busy right now. Wait a moment and try again.",
@@ -1165,17 +1165,20 @@ public sealed class SpotifyAuthService : IDisposable
 
     private void PersistSession(StoredSession session)
     {
-        try
+        lock (_persistLock)
         {
-            var json = JsonSerializer.SerializeToUtf8Bytes(session, SessionJsonOptions);
-            var protectedBytes = ProtectedData.Protect(json, SessionEntropy, DataProtectionScope.CurrentUser);
-            var temp = _sessionPath + ".tmp";
-            File.WriteAllBytes(temp, protectedBytes);
-            File.Move(temp, _sessionPath, true);
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("Could not save the protected Spotify session.", ex);
+            try
+            {
+                var json = JsonSerializer.SerializeToUtf8Bytes(session, SessionJsonOptions);
+                var protectedBytes = ProtectedData.Protect(json, SessionEntropy, DataProtectionScope.CurrentUser);
+                var temp = _sessionPath + ".tmp";
+                File.WriteAllBytes(temp, protectedBytes);
+                File.Move(temp, _sessionPath, true);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Could not save the protected Spotify session.", ex);
+            }
         }
     }
 
@@ -1251,13 +1254,16 @@ public sealed class SpotifyAuthService : IDisposable
 
     private void TryDeleteSessionFile()
     {
-        try
+        lock (_persistLock)
         {
-            if (File.Exists(_sessionPath)) File.Delete(_sessionPath);
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("Could not delete the stored Spotify session file.", ex);
+            try
+            {
+                if (File.Exists(_sessionPath)) File.Delete(_sessionPath);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Could not delete the stored Spotify session file.", ex);
+            }
         }
     }
 

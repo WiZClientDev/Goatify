@@ -282,12 +282,19 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="*"/>
                                                             <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
                                                         </Grid.ColumnDefinitions>
                                                         <TextBox Style="{StaticResource InputTextBoxStyle}" Text="{Binding SpotifyClientId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                                  MaxLength="40" MinHeight="38" VerticalAlignment="Center" ToolTip="Client ID from your Spotify app"/>
                                                         <Button Grid.Column="1" Content="{Binding LibraryButtonText}" Style="{StaticResource PrimaryButtonStyle}" Margin="8,0,0,0" MinWidth="170"
                                                                 Command="{Binding ConnectLibraryCommand}" IsEnabled="{Binding CanConnectLibrary}"/>
+                                                        <Button Grid.Column="2" Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" MinWidth="84"
+                                                                Command="{Binding CancelPairingCommand}"
+                                                                Visibility="{Binding IsWaitingForBrowser, Converter={StaticResource BoolToVis}}"/>
                                                     </Grid>
+                                                    <TextBlock Text="A Client ID has 32 letters and numbers (0-9, a-f). Do not paste the Client Secret here."
+                                                               Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource DangerBrush}" Margin="2,6,0,0" TextWrapping="Wrap"
+                                                               Visibility="{Binding ShowClientIdHint, Converter={StaticResource BoolToVis}}"/>
                                                 </StackPanel>
                                             </Grid>
                                         </StackPanel>

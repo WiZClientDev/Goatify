@@ -111,10 +111,10 @@ Open **Settings → Appearance → Make it yours**. Pick a style pack as a start
 ## Performance
 
 - The first window opens with only the Home page. Search, Library, and Settings are built the first time you open them; leaving Settings releases it again, so hidden pages do not stay in memory.
-- A tray start (`--minimized`) does not build the main window until you open it. On a test machine a tray start used about 135 MB working set (about 57 MB private memory), and a normal start with the window open at idle used about 161 MB working set (about 99 MB private memory).
+- A tray start (`--minimized`) does not build the main window until you open it. On a test machine a tray start used about 120–135 MB working set (about 57 MB private memory), and a normal start with the window open at idle used about 160–167 MB working set (about 99 MB private memory).
 - Desktop widgets start after the main window is shown. The control wheel skips updates while it is hidden, builds only the layers of its current wheel style, and rebuilds its arc shapes only when a value changes by more than a tenth of a degree.
 - Cover art in memory is capped at 48 covers or 24 MB, and covers are decoded at the size they are shown.
-- Liked Songs, playlists, and playlist tracks load page by page until the end: the first page appears at once and the rest fills in without blocking the UI. New songs are added to the same list, so it keeps your scroll position. Pages load with a short pause, so personal Spotify apps stay inside their request limits. Play requests start at the song you pick. When a 100-song window ends, Goatify continues with the next songs of the same list. **Play Liked Songs** waits until all liked songs have loaded. Playlists play in full through their Spotify context.
+- Liked Songs, playlists, and playlist tracks load page by page until the end: the first page appears at once and the rest fills in without blocking the UI. New songs are added to the same list, so it keeps your scroll position. All Spotify Web API requests go through one spacing gate (at least 350 ms apart), so background paging, polling and playback commands together stay inside the request budget of a personal Spotify app. If Spotify answers with a short rate limit anyway, Goatify waits the time Spotify asks for and continues the same page; if the app's daily quota is reached, it says so instead of retrying. Play requests start at the song you pick. When a 100-song window ends, Goatify continues with the next songs of the same list. **Play Liked Songs** waits until all liked songs have loaded. Playlists play in full through their Spotify context.
 - Playback state refreshes every 3 seconds while a song plays (the progress bar moves on its own), so Goatify makes fewer Spotify requests. If Spotify says the app is rate-limited, Goatify pauses and backs off instead of retrying in a loop.
 - Long track lists use virtualized rows: only visible songs are created.
 - Without a connected Spotify account, Goatify can control the Spotify desktop app through Windows media controls. When an account is connected, Goatify uses its own engine and the Spotify Web API instead and does not load the desktop app bridge, which saves memory.
@@ -123,7 +123,7 @@ Open **Settings → Appearance → Make it yours**. Pick a style pack as a start
 
 ## Data and privacy
 
-- No Goatify account, telemetry, or backend server. Goatify talks directly to Spotify and runs no local web server.
+- No Goatify account, telemetry, or backend server. Goatify talks directly to Spotify. Only while you complete the library login in the browser, Goatify listens on `127.0.0.1:8989` for Spotify's redirect (the address you add as Redirect URI) and closes that listener as soon as the login finishes or is canceled. At all other times Goatify runs no local web server.
 - `%LOCALAPPDATA%\Goatify` contains:
   - `settings.json` — preferences and widget positions
   - `session.dat` — your Spotify session, encrypted with Windows DPAPI for your Windows user
