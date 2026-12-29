@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Goatify.Infrastructure;
 using Goatify.Models;
 using Goatify.Services;
+using Goatify.Services.Playback;
 using Goatify.Services.Spotify;
 
 namespace Goatify.ViewModels;
@@ -146,6 +147,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private readonly SettingsService _settings;
     private readonly SemaphoreSlim _profileGate = new(1, 1);
     private readonly DispatcherTimer _memoryTimer;
+    private readonly DispatcherTimer _sliderTimer;
+    private Action<AppSettings>? _pendingSliderUpdate;
 
     private bool _isPairing;
     private bool _isWaitingForBrowser;
@@ -157,6 +160,11 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private string _accentError = "";
     private string _statusMessage = "";
     private bool _statusIsError;
+    private readonly SoloistService _soloist;
+    private string _soloistApiKey = "";
+    private bool _soloistBusy;
+    private string _soloistStatus = "";
+    private string _soloistError = "";
     private bool _isConnecting;
     private bool _isDisconnecting;
     private bool _isConnected;
@@ -168,6 +176,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _settings = services.Settings;
+        _soloist = services.Soloist;
 
         _isConnected = services.IsDemoMode || services.Auth.IsFullyConnected;
         _spotifyClientId = (services.Settings.Settings.SpotifyClientId ?? "").Trim();
@@ -199,6 +208,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         ConnectCommand = new AsyncRelayCommand(ConnectAsync, () => CanConnect);
         ConnectLibraryCommand = new AsyncRelayCommand(ConnectLibraryAsync, () => CanConnectLibrary);
         DisconnectCommand = new AsyncRelayCommand(DisconnectAsync, () => CanDisconnect);
+        SaveSoloistKeyCommand = new AsyncRelayCommand(SaveSoloistKeyAsync, () => CanSaveSoloist);
+        OpenSoloistKeyPageCommand = new RelayCommand(OpenSoloistKeyPage);
         OpenPairingCommand = new RelayCommand(OpenPairing);
         OpenDeveloperDashboardCommand = new RelayCommand(OpenDeveloperDashboard);
         CopyRedirectUriCommand = new RelayCommand(CopyRedirectUri);
@@ -214,6 +225,11 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
         _memoryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _memoryTimer.Tick += (_, _) => UpdateMemoryUsage();
+
+        // Sliders fire many changes per second while dragging. Coalesce them into ~14 theme
+        // updates per second so the live preview stays smooth instead of stuttering.
+        _sliderTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(70) };
+        _sliderTimer.Tick += (_, _) => FlushSliderUpdates();
 
         _settings.Changed += OnSettingsChanged;
         _services.Auth.AuthStateChanged += OnAuthStateChanged;
@@ -240,6 +256,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand ConnectCommand { get; }
     public AsyncRelayCommand ConnectLibraryCommand { get; }
     public AsyncRelayCommand DisconnectCommand { get; }
+    public AsyncRelayCommand SaveSoloistKeyCommand { get; }
+    public RelayCommand OpenSoloistKeyPageCommand { get; }
     public RelayCommand OpenPairingCommand { get; }
     public RelayCommand OpenDeveloperDashboardCommand { get; }
     public RelayCommand CopyRedirectUriCommand { get; }
@@ -301,6 +319,48 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     /// <summary>True when the player link is still missing.</summary>
     public bool NeedsPlaybackLink => !IsDemoMode && !_services.Auth.IsAuthenticated;
+
+    // ------------------------------------------------------------------
+    // Spotify Soloist (Spotify's official headless player)
+    // ------------------------------------------------------------------
+
+    /// <summary>The Soloist API key typed by the user. It is never written to settings.json.</summary>
+    public string SoloistApiKey
+    {
+        get => _soloistApiKey;
+        set
+        {
+            var next = (value ?? "").Trim();
+            if (_soloistApiKey == next) return;
+            _soloistApiKey = next;
+            OnPropertyChanged();
+            if (_soloistError.Length > 0)
+            {
+                _soloistError = "";
+                OnPropertyChanged(nameof(SoloistErrorText));
+                OnPropertyChanged(nameof(HasSoloistError));
+            }
+            OnPropertyChanged(nameof(CanSaveSoloist));
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>True when Spotify Soloist is installed with a saved API key and is the player Goatify uses.</summary>
+    public bool HasSoloistReady => IsDemoMode || _soloist.IsReady;
+
+    /// <summary>True while Spotify Soloist still needs to be set up.</summary>
+    public bool NeedsSoloistSetup => !IsDemoMode && !_soloist.IsReady;
+
+    /// <summary>True when either player option is ready (Soloist or the pairing-code engine).</summary>
+    public bool PlayerReady => HasSoloistReady || HasPlaybackLink;
+
+    public bool SoloistBusy => _soloistBusy;
+    public bool CanSaveSoloist => !IsBusy && !_soloistBusy && !HasSoloistReady && !IsDemoMode && SoloistService.LooksLikeApiKey(_soloistApiKey);
+    public string SoloistSaveButtonText => _soloistBusy ? "Setting up…" : "Save key and use Spotify Soloist";
+    public string SoloistStatusText => _soloistStatus;
+    public bool HasSoloistStatus => !string.IsNullOrWhiteSpace(_soloistStatus);
+    public string SoloistErrorText => _soloistError;
+    public bool HasSoloistError => !string.IsNullOrWhiteSpace(_soloistError);
 
     /// <summary>Spotify app Client ID typed by the user. Saved to settings.json (not a secret).</summary>
     public string SpotifyClientId
@@ -411,7 +471,25 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         StartMemoryMonitor();
     }
 
-    public void OnViewUnloaded() => StopMemoryMonitor();
+    public void OnViewUnloaded()
+    {
+        FlushSliderUpdates();
+        StopMemoryMonitor();
+    }
+
+    private void QueueSliderUpdate(Action<AppSettings> mutate)
+    {
+        _pendingSliderUpdate = mutate;
+        if (!_sliderTimer.IsEnabled) _sliderTimer.Start();
+    }
+
+    private void FlushSliderUpdates()
+    {
+        _sliderTimer.Stop();
+        var pending = _pendingSliderUpdate;
+        _pendingSliderUpdate = null;
+        if (pending != null && !_disposed) _settings.Update(pending);
+    }
 
     public async Task InitializeAsync()
     {
@@ -568,6 +646,77 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void OpenSoloistKeyPage()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(SoloistService.ApiKeyPageUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Could not open the Spotify Soloist API key page", ex);
+            SetStatus("Could not open your browser. Visit developer.spotify.com/dashboard/soloist.", true);
+        }
+    }
+
+    private async Task SaveSoloistKeyAsync()
+    {
+        if (IsBusy || _soloistBusy || IsDemoMode) return;
+        var key = (_soloistApiKey ?? "").Trim();
+        if (!SoloistService.LooksLikeApiKey(key))
+        {
+            _soloistError = "Paste the API key from developer.spotify.com/dashboard/soloist.";
+            OnPropertyChanged(nameof(SoloistErrorText));
+            OnPropertyChanged(nameof(HasSoloistError));
+            return;
+        }
+
+        _soloistError = "";
+        _soloistBusy = true;
+        _soloistStatus = "Preparing Spotify Soloist…";
+        RaiseSoloistProperties();
+        try
+        {
+            var progress = new Progress<string>(text => RunOnUi(() =>
+            {
+                _soloistStatus = text;
+                OnPropertyChanged(nameof(SoloistStatusText));
+                OnPropertyChanged(nameof(HasSoloistStatus));
+            }));
+            await _soloist.SaveApiKeyAsync(key, progress);
+            _soloistApiKey = "";
+            OnPropertyChanged(nameof(SoloistApiKey));
+            _soloistBusy = false;
+            _soloistStatus = "";
+            RaiseSoloistProperties();
+            SetStatus("Spotify Soloist is ready. Goatify now plays through Spotify's own player.", false);
+            await _services.Playback.RestartEngineAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Spotify Soloist setup failed", ex);
+            _soloistBusy = false;
+            _soloistStatus = "";
+            _soloistError = string.IsNullOrWhiteSpace(ex.Message) ? "Spotify Soloist setup failed. Try again." : ex.Message;
+            RaiseSoloistProperties();
+        }
+    }
+
+    private void RaiseSoloistProperties()
+    {
+        OnPropertyChanged(nameof(HasSoloistReady));
+        OnPropertyChanged(nameof(NeedsSoloistSetup));
+        OnPropertyChanged(nameof(PlayerReady));
+        OnPropertyChanged(nameof(SoloistBusy));
+        OnPropertyChanged(nameof(CanSaveSoloist));
+        OnPropertyChanged(nameof(SoloistSaveButtonText));
+        OnPropertyChanged(nameof(SoloistStatusText));
+        OnPropertyChanged(nameof(HasSoloistStatus));
+        OnPropertyChanged(nameof(SoloistErrorText));
+        OnPropertyChanged(nameof(HasSoloistError));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
     private void CopyRedirectUri()
     {
         try
@@ -707,6 +856,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(NeedsLibraryLogin));
         OnPropertyChanged(nameof(NeedsPlaybackLink));
         OnPropertyChanged(nameof(ShowClientIdHint));
+        OnPropertyChanged(nameof(PlayerReady));
+        OnPropertyChanged(nameof(CanSaveSoloist));
+        RaiseSoloistProperties();
         RaiseBusyProperties();
     }
 
@@ -719,6 +871,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanConnect));
         OnPropertyChanged(nameof(CanConnectLibrary));
         OnPropertyChanged(nameof(CanDisconnect));
+        OnPropertyChanged(nameof(CanSaveSoloist));
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -995,7 +1148,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             var v = Math.Clamp(Math.Round(value), 35, 92);
             if (Math.Abs(_settings.Settings.GlassOpacity * 100 - v) < 0.01) return;
-            _settings.Update(s => s.GlassOpacity = v / 100.0);
+            QueueSliderUpdate(s => s.GlassOpacity = v / 100.0);
         }
     }
 
@@ -1008,7 +1161,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             var v = Math.Clamp((int)Math.Round(value), 0, 48);
             if (_settings.Settings.GlassBlur == v) return;
-            _settings.Update(s => s.GlassBlur = v);
+            QueueSliderUpdate(s => s.GlassBlur = v);
         }
     }
 
@@ -1021,7 +1174,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             var v = Math.Round(Math.Clamp(Math.Round(value / 0.05) * 0.05, 0.5, 1.5), 2);
             if (Math.Abs(_settings.Settings.CornerScale - v) < 0.001) return;
-            _settings.Update(s => s.CornerScale = v);
+            QueueSliderUpdate(s => s.CornerScale = v);
         }
     }
 
@@ -1274,6 +1427,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _pendingSliderUpdate = null;
+        _sliderTimer.Stop();
         _memoryTimer.Stop();
         _settings.Changed -= OnSettingsChanged;
         _services.Auth.AuthStateChanged -= OnAuthStateChanged;

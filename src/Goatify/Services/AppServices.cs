@@ -18,7 +18,8 @@ public sealed class AppServices : IDisposable
         Auth = new SpotifyAuthService(Settings, Settings.DataDirectory);
         Spotify = new SpotifyApiClient(Auth, Artwork, Settings);
         DesktopMedia = new SmtcService(Artwork);
-        Engine = new GoatifyEngineService(Settings, Auth, Spotify);
+        Soloist = new SoloistService(Settings);
+        Engine = new GoatifyEngineService(Settings, Auth, Spotify, Soloist);
         Player = new PlayerState();
         Playback = new PlaybackService(Settings, Auth, Spotify, DesktopMedia, Theme, Artwork, Player, Engine, demoMode);
         Widgets = new WidgetManager(Settings, Player, Playback, Theme);
@@ -34,6 +35,7 @@ public sealed class AppServices : IDisposable
     public SpotifyAuthService Auth { get; }
     public SpotifyApiClient Spotify { get; }
     public IDesktopMediaService DesktopMedia { get; }
+    public SoloistService Soloist { get; }
     public GoatifyEngineService Engine { get; }
     public PlayerState Player { get; }
     public PlaybackService Playback { get; }

@@ -45,6 +45,7 @@ public sealed class PlaybackService : IDisposable
     private string? _externalDeviceId;
     private DateTime _nextEngineRetryUtc = DateTime.MinValue;
     private TimeSpan _engineRetryDelay = TimeSpan.FromSeconds(10);
+    private bool _audioKeyNoticeShown;
     private DateTime _rateLimitedUntilUtc = DateTime.MinValue;
     private bool _rateLimitLogged;
 
@@ -183,7 +184,9 @@ public sealed class PlaybackService : IDisposable
                 ScheduleEngineRetry();
                 return null;
             }
-            if (id == null && rotateOnTimeout && !_engine.AuthRejected &&
+            // Spotify Soloist keeps its own session, so it never needs a token rotation. Keep the
+            // process running while the user pairs it once in the Spotify app.
+            if (id == null && rotateOnTimeout && !_engine.AuthRejected && !_engine.UsingSoloist &&
                 (_engine.IsRunning || _engine.HasCachedCredentials))
             {
                 // The engine is up without a Connect device, or it exited after startup with stale
@@ -268,6 +271,31 @@ public sealed class PlaybackService : IDisposable
         }
     }
 
+    /// <summary>Restarts the local player so a new player choice (for example Spotify Soloist) takes effect.</summary>
+    public async Task RestartEngineAsync()
+    {
+        if (_demoMode || _disposed) return;
+        await _engineOps.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed) return;
+            await _engine.StopAsync().ConfigureAwait(false);
+            ResetEngineBackoff();
+            _nextEngineRetryUtc = DateTime.MinValue;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Restarting the Goatify engine failed", ex);
+        }
+        finally
+        {
+            _engineOps.Release();
+        }
+        if (!_auth.IsAuthenticated || !_auth.HasApiAccess) return;
+        var id = await StartEngineAfterLoginAsync(_cts.Token).ConfigureAwait(false);
+        if (id != null) ScheduleRefresh(120);
+    }
+
     private async Task StopEngineAndForgetLoginAsync()
     {
         await _engineOps.WaitAsync().ConfigureAwait(false);
@@ -275,6 +303,7 @@ public sealed class PlaybackService : IDisposable
         {
             await _engine.StopAsync().ConfigureAwait(false);
             _engine.DeleteCache();
+            _engine.ForgetSoloistLogin();
         }
         catch (Exception ex)
         {
@@ -320,6 +349,18 @@ public sealed class PlaybackService : IDisposable
     private void OnEngineStatusChanged(object? sender, EventArgs e)
     {
         if (_disposed || _demoMode || !_auth.IsAuthenticated) return;
+        if (_engine.AudioKeysRefused)
+        {
+            if (!_audioKeyNoticeShown)
+            {
+                _audioKeyNoticeShown = true;
+                Notify(_engine.LastError ?? "Spotify refused the audio key for this account. Set up Spotify Soloist in Settings.");
+            }
+        }
+        else
+        {
+            _audioKeyNoticeShown = false;
+        }
         if (_engine.DeviceId != null && _engine.IsRunning)
         {
             ResetEngineBackoff();

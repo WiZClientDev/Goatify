@@ -4,7 +4,7 @@
 
 Goatify is a standalone Windows desktop music player for Spotify. You connect your own Spotify account and Goatify plays music with its own built-in audio engine, so the Spotify desktop app does not need to be installed, opened, or running in the background.
 
-Built with C# / WPF on .NET 10, with the open-source **librespot** engine (Rust) bundled for streaming.
+Built with C# / WPF on .NET 10. Goatify can stream with **Spotify Soloist** (Spotify's official headless player, downloaded from Spotify on demand) or with the open-source **librespot** engine (Rust), which is bundled as the fallback.
 
 > **Status:** the app, UI, style packs, desktop widgets, and embedded engine integration are implemented and build cleanly. Demo mode, the redesigned UI, the Spotify device pairing request, the browser login loopback helper, and the engine error handling were tested on Windows 11. Completing a live browser login approval and streaming audio needs your own Spotify Premium account and could not be tested here.
 
@@ -12,8 +12,8 @@ Built with C# / WPF on .NET 10, with the open-source **librespot** engine (Rust)
 
 ## Features
 
-- **Standalone playback** — no Spotify desktop app needed. Goatify starts a bundled librespot engine, which appears in Spotify Connect as `Goatify – <your PC name>` and streams audio straight into Goatify's own player.
-- **Spotify sign-in in two short steps** — link the built-in player with a short code at <https://spotify.com/pair>, and log in to your library once in the browser with your own free Spotify app Client ID. After that, Goatify reads all your playlists and Liked Songs and streams with its own engine — the Spotify desktop app can stay closed. Tokens are stored encrypted with Windows DPAPI and never written to logs or command lines.
+- **Standalone playback** — no Spotify desktop app needed. Goatify starts **Spotify Soloist** (when an API key is saved) or the bundled librespot engine, which appears in Spotify Connect as `Goatify – <your PC name>` and plays through your normal Windows sound output.
+- **Spotify sign-in in two short steps** — log in to your library once in the browser with your own free Spotify app Client ID, then choose how Goatify plays: **Spotify Soloist** (recommended, works when Spotify refuses librespot's audio key) or the built-in librespot engine with a short code at <https://spotify.com/pair>. After that, Goatify reads all your playlists and Liked Songs and plays with the Spotify desktop app closed. Tokens and keys are stored encrypted with Windows DPAPI and never written to logs or command lines.
 - **Demo mode** — try every feature without an account: run `Goatify.exe --demo`.
 - **Home** — now playing or pick-up hero with large cover art, recently played, top picks, and your playlists.
 - **Search** — find tracks and play them inside Goatify.
@@ -44,6 +44,7 @@ Built with C# / WPF on .NET 10, with the open-source **librespot** engine (Rust)
 - Windows 10 (19041+) or Windows 11, x64.
 - A Spotify account with an active **Spotify Premium** subscription. Spotify requires Premium for both streaming through librespot and creating a free personal developer app.
 - A free Spotify developer app for the library login (one minute to create; Goatify explains the steps).
+- For Spotify Soloist: your own free Soloist API key from <https://developer.spotify.com/dashboard/soloist> (available to Premium accounts).
 - An internet connection.
 
 ## Quick start (release build)
@@ -68,17 +69,28 @@ Goatify uses two free Spotify logins once. After setup it needs neither the Spot
 2. In Goatify, open **Settings → Spotify account**, paste the app's **Client ID** into step 1, and select **Log in with browser**. Your browser opens the Spotify login page; approve Goatify there. The tab shows "Goatify is connected" when it is done.
 3. This login reads your profile, playlists, Liked Songs, and playback state, and sends play, pause, seek, and volume commands.
 
-**Step 2 — In-app player (pairing code)**
+**Step 2 — In-app player: Spotify Soloist (recommended) or pairing code**
+
+Spotify now refuses audio keys for librespot on many accounts: the engine connects, but every song fails with `error audio key 0 1` and is skipped. Goatify tells you when this happens. Spotify Soloist uses Spotify's own player engine, so it plays on those accounts.
+
+*Spotify Soloist:*
+
+1. Open <https://developer.spotify.com/dashboard/soloist> (or select **Open Spotify Soloist key page** in Goatify), create a key, and copy it.
+2. Paste the key into step 2 in Goatify and select **Save key and use Spotify Soloist**. Goatify stores the key encrypted for your Windows user, downloads the current Soloist build from Spotify's CDN (`soloist-builds.spotifycdn.com`), and starts it.
+3. First time only: open the Spotify app on your phone or PC (same network, same account), pick the `Goatify – <your PC name>` device from the device list, and start a song once. After that the device is paired, every Spotify app lists it, and you can keep the Spotify app closed.
+
+*Built-in librespot player (pairing code, fallback):*
 
 1. Select **Link player**. Goatify shows a short code such as `T7TJ8F` and opens <https://spotify.com/pair>.
 2. Enter the code and approve Goatify. Goatify starts its audio engine and sets it as the playback device.
 
 Notes:
 
-- If you finish step 1 first, Goatify starts step 2 for you.
-- Goatify never asks for your Spotify password. The Client ID is not a secret and is saved in `settings.json`.
+- If you finish step 1 first, Goatify starts step 2 for you (the pairing code flow).
+- Goatify never asks for your Spotify password. The Client ID is not a secret and is saved in `settings.json`. The Soloist API key is never written to `settings.json`, logs, or command lines.
 - Spotify Premium is required for streaming.
-- **Cancel** stops waiting. **Disconnect** stops the engine, deletes its cached credentials, and deletes the saved login. To revoke access on Spotify's side, remove your app on your Spotify account's apps page.
+- **Cancel** stops waiting. **Disconnect** stops the engine, deletes the librespot cache, removes the saved Soloist key and session, and deletes the saved login. To revoke access on Spotify's side, remove your app on your Spotify account's apps page and delete the key on the Soloist dashboard.
+- Soloist builds expire 90 days after their build date. Goatify then downloads a fresh build from Spotify automatically (on the next start or when Soloist exits with code 10).
 - Why two logins? Spotify blocks Web API calls from the desktop player identity, and it does not give the streaming permission to personal apps. Goatify uses the desktop identity for the player and your own free app for the library.
 - If Spotify rejects the saved player login (for example after a password change), Goatify clears the engine cache and retries once. If that fails, select **Disconnect**, then link the player again.
 
@@ -117,6 +129,8 @@ Open **Settings → Appearance → Make it yours**. Pick a style pack as a start
 - Liked Songs, playlists, and playlist tracks load page by page until the end: the first page appears at once and the rest fills in without blocking the UI. New songs are added to the same list, so it keeps your scroll position. All Spotify Web API requests go through one spacing gate (at least 350 ms apart), so background paging, polling and playback commands together stay inside the request budget of a personal Spotify app. If Spotify answers with a short rate limit anyway, Goatify waits the time Spotify asks for and continues the same page; if the app's daily quota is reached, it says so instead of retrying. Play requests start at the song you pick. When a 100-song window ends, Goatify continues with the next songs of the same list. **Play Liked Songs** waits until all liked songs have loaded. Playlists play in full through their Spotify context.
 - Playback state refreshes every 3 seconds while a song plays (the progress bar moves on its own), so Goatify makes fewer Spotify requests. If Spotify says the app is rate-limited, Goatify pauses and backs off instead of retrying in a loop.
 - Long track lists use virtualized rows: only visible songs are created.
+- Settings sliders coalesce theme changes into about 14 updates per second while dragging, so the live preview stays smooth; the tray, autostart and hotkey checks only run when one of their own settings changes.
+- The desktop Control Wheel uses soft accent glows, gradient arcs, a progress line on the Mini Deck and short fade/scale animations when it opens or closes. Reduced effects and reduced motion turn the animations off.
 - Without a connected Spotify account, Goatify can control the Spotify desktop app through Windows media controls. When an account is connected, Goatify uses its own engine and the Spotify Web API instead and does not load the desktop app bridge, which saves memory.
 - If the audio engine fails to start, Goatify retries with a growing delay (10 s up to 180 s) instead of restarting it in a tight loop.
 - The release build ships as an uncompressed single-file exe. It is larger on disk than a compressed one, but it starts faster and uses about 135 MB less working memory.
@@ -166,7 +180,7 @@ src/Goatify/
   Resources/Design.xaml         Base styles, glass brushes, control templates
   Services/
     PlaybackService.cs          Playback orchestration (engine, Web API, demo)
-    Playback/                   GoatifyEngineService (librespot lifecycle), PcmAudioOutput (winmm)
+    Playback/                   GoatifyEngineService (librespot/Soloist lifecycle), SoloistService, PcmAudioOutput (winmm)
     Spotify/                    Device pairing + browser PKCE sign-in, token storage, paged Web API client
     Platform/                   Tray, hotkeys, SMTC, widget native helpers
     ThemeService.cs             5 style packs + live customization resources
@@ -187,13 +201,21 @@ tools/                          Icon and screenshot helper scripts
 4. Goatify finds that device through the Spotify Web API and sends play, pause, next, previous, seek, shuffle, repeat, and volume commands there. Track metadata, progress, and artwork come from the Web API.
 5. If Spotify rejects the cached player credentials, Goatify deletes the engine cache and retries once with a fresh token.
 
-The Spotify desktop app is not used or required in any of these steps.
+**Spotify Soloist mode** (used whenever a Soloist build and API key are present):
+
+1. Goatify starts `soloist.exe` with `--device-name`, `--integrator-name Goatify`, its own `--data-dir`/`--cache-dir` under `%LOCALAPPDATA%\Goatify\soloist`, and `--initial-volume 70`. Soloist plays directly through WASAPI; Goatify does not touch the audio stream.
+2. Soloist keeps its own Spotify session in its data folder. Goatify only stores the API key (DPAPI) and gives it to Soloist through `setup-api-key` on stdin.
+3. The same Web API device lookup, transport, volume and progress polling control Soloist. If Soloist exits with code 10 (build expired), Goatify removes the build and the next start downloads a fresh one.
+
+In both modes the Spotify desktop app is not used or required (Soloist needs it once for the first device pairing).
 
 ## Limitations
 
 - Live browser login approval and audio streaming were not exercised during development because they need a real Spotify Premium account. The device pairing request, the browser login loopback helper, the unauthenticated start, and the UI paths in demo mode were tested on Windows 11. The token refresh path, the engine playback lifecycle (including joining the next 100 songs of long lists), and audio output were not verified end to end here.
 - Personal Spotify apps follow Spotify's limits: apps are for the owner's own use (Spotify allows adding a few other users in the developer dashboard), and Spotify's rules decide whether a playlist you only follow can list its songs. Goatify shows a short message when Spotify refuses a request.
-- Spotify streams use the embedded librespot engine. Goatify does not download, cache, or decrypt Spotify tracks itself; librespot handles Spotify's protocol.
+- Spotify Soloist is Spotify's software, not Goatify's. Goatify does not bundle or mirror it; it downloads the Windows build from Spotify's CDN when you save an API key. Pairing Soloist needs the Spotify app once on the same network (desktop app recommended; some phones do not list the device until it was chosen once from the desktop app). Soloist does not need the Spotify desktop app after pairing.
+- The bundled librespot engine cannot play on accounts where Spotify refuses its audio key (`error audio key 0 1`, librespot issue #1649). Goatify shows a message and points to Spotify Soloist when that happens. Some accounts still play fine with librespot.
+- Spotify streams use Soloist or librespot. Goatify does not download, cache, or decrypt Spotify tracks itself.
 - There are no lyrics and no queue editor. Playback follows the track list you started, with shuffle and repeat.
 - The Windows taskbar media controls (SMTC) remain a passive fallback when Goatify is not signed in; the Goatify window itself and the desktop widgets are the primary controls.
 - Windows x64 only.
@@ -201,6 +223,7 @@ The Spotify desktop app is not used or required in any of these steps.
 ## Credits and license
 
 - Goatify source: MIT License (see `LICENSE`).
-- Audio engine: [librespot](https://github.com/librespot-org/librespot) 0.8.0, MIT License. Windows binary from the `v0.8.0-aleph1` build of `solace-assistant/librespot-builds`. See `src/Goatify/Engine/README.md` and `THIRD-PARTY-NOTICES.md`.
+- Audio engine: [librespot](https://github.com/librespot-org/librespot) 0.8.0, MIT License. Windows binary built from the `connect-web-api-uris-play` branch of [stefanbd/librespot](https://github.com/stefanbd/librespot) (upstream 0.8.0 plus PR #1870, which fixes Web API track-list playback). See `src/Goatify/Engine/README.md` and `THIRD-PARTY-NOTICES.md`.
+- Optional player: [Spotify Soloist](https://developer.spotify.com/documentation/soloist), Spotify AB. Not bundled; downloaded at runtime from Spotify's CDN (`https://soloist-builds.spotifycdn.com/soloist_release_windows_x86_64.zip`) when the user saves a Soloist API key. Subject to Spotify's [Developer Terms](https://developer.spotify.com/terms).
 - Icons: Segoe Fluent Icons / Segoe MDL2 Assets (included with Windows).
 - Goatify is not affiliated with or endorsed by Spotify AB. Spotify is a trademark of Spotify AB.

@@ -2,15 +2,29 @@
 
 Goatify bundles or depends on the following third-party components.
 
+## Spotify Soloist (optional, not bundled)
+
+- Project: Spotify Soloist, Spotify AB — <https://developer.spotify.com/documentation/soloist>
+- Goatify does not bundle or redistribute Soloist. When the user saves a Soloist
+  API key, Goatify downloads the current Windows build directly from Spotify's
+  CDN (`https://soloist-builds.spotifycdn.com/soloist_release_windows_x86_64.zip`)
+  into `%LOCALAPPDATA%\Goatify\soloist\build`. The archive's own
+  `THIRD_PARTY_LICENSES.txt` is unpacked next to `soloist.exe`.
+- Use is subject to Spotify's Developer Terms (<https://developer.spotify.com/terms>)
+  and Developer Policy. Soloist builds expire 90 days after their build date.
+
 ## librespot 0.8.0
 
 - Project: <https://github.com/librespot-org/librespot>
 - License: MIT
 - Copyright: 2017 Paul Lietar and contributors
 - Binary: `src/Goatify/Engine/librespot.exe`, Windows x64 build from
-  `solace-assistant/librespot-builds`, release `v0.8.0-aleph1`.
-  SHA-256 of the downloaded `librespot-win.zip`:
-  `e4142e350b7e33b1feb657a1fc160665173cebcd8c3611400a33abf142348271`.
+  `stefanbd/librespot`, branch `connect-web-api-uris-play` (commit
+  `afb2e6aa6ead6206089141b46e7b88134657e87d`): upstream `dev` plus
+  librespot-org/librespot PR #1870, which fixes Web API track-list playback.
+  Built with `--no-default-features --features "with-libmdns native-tls"`.
+  SHA-256 of `librespot.exe`:
+  `65fdaa9d892a59d049c04e4038443ab91254966a0805d70820a30ecff4113529`.
 
 ```
 MIT License

@@ -8,6 +8,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -75,9 +76,15 @@ public sealed class ControlWheelWindow : Window
     // Expanded wheel elements.
     private Ellipse? _disc;
     private Path? _seekPath;
+    private Path? _seekGlow;
     private Ellipse? _seekThumb;
+    private Ellipse? _seekThumbHalo;
     private Path? _volumePath;
+    private Path? _volumeGlow;
     private Ellipse? _volumeThumb;
+    private Ellipse? _volumeThumbHalo;
+    private Ellipse? _centerRing;
+    private Ellipse? _quickGuideRing;
     private Button? _centerButton;
     private TextBlock? _centerGlyph;
     private Button? _prevButton;
@@ -102,6 +109,9 @@ public sealed class ControlWheelWindow : Window
     private Ellipse? _knobProgressTrack;
     private TextBlock? _knobHoverGlyph;
     private Border? _knobHoverScrim;
+    private Ellipse? _knobGlow;
+    private Ellipse? _knobTrackBack;
+    private bool? _knobHoverTarget;
     private readonly List<FrameworkElement> _knobElements = [];
 
     // Collapsed deck elements.
@@ -112,6 +122,7 @@ public sealed class ControlWheelWindow : Window
     private TextBlock? _deckArtist;
     private TextBlock? _deckPlayGlyph;
     private TextBlock? _deckVolumeGlyph;
+    private Border? _deckProgressFill;
 
     // Expanded deck elements.
     private Border? _deckExpandedFrame;
@@ -275,7 +286,7 @@ public sealed class ControlWheelWindow : Window
         Seek
     }
 
-    private sealed record QuickButton(string Id, Button Button, TextBlock? Label, double Angle);
+    private sealed record QuickButton(string Id, Button Button, Border? LabelChip, double Angle);
 
     // -----------------------------------------------------------------
     // Public options
@@ -387,6 +398,18 @@ public sealed class ControlWheelWindow : Window
 
     private void BuildKnobLayer()
     {
+        // Soft accent glow so the knob lifts off any wallpaper.
+        _knobGlow = new Ellipse
+        {
+            Width = 98,
+            Height = 98,
+            Opacity = 0.5,
+            IsHitTestVisible = false
+        };
+        _knobGlow.SetResourceReference(Shape.FillProperty, "AccentGlowBrush");
+        Canvas.SetLeft(_knobGlow, KnobCx - 49);
+        Canvas.SetTop(_knobGlow, KnobCy - 49);
+
         _knobDisc = new Ellipse
         {
             Width = 82,
@@ -396,6 +419,19 @@ public sealed class ControlWheelWindow : Window
         _knobDisc.SetResourceReference(Shape.FillProperty, "GlassStrongBrush");
         Canvas.SetLeft(_knobDisc, KnobCx - 41);
         Canvas.SetTop(_knobDisc, KnobCy - 41);
+
+        // Dark backing ring keeps the progress track readable on bright wallpapers.
+        _knobTrackBack = new Ellipse
+        {
+            Width = (KnobRingR + 3) * 2,
+            Height = (KnobRingR + 3) * 2,
+            Stroke = Freeze(Color.FromArgb(0x66, 0x00, 0x00, 0x00)),
+            StrokeThickness = 5.5,
+            Fill = Brushes.Transparent,
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(_knobTrackBack, KnobCx - KnobRingR - 3);
+        Canvas.SetTop(_knobTrackBack, KnobCy - KnobRingR - 3);
 
         _knobProgressTrack = new Ellipse
         {
@@ -464,7 +500,7 @@ public sealed class ControlWheelWindow : Window
             Width = 62,
             Height = 62,
             CornerRadius = new CornerRadius(31),
-            Background = Freeze(Color.FromArgb(0x8C, 0x00, 0x00, 0x00)),
+            Background = FreezeHoverScrimFill(),
             Opacity = 0,
             IsHitTestVisible = false,
             Child = _knobHoverGlyph = new TextBlock
@@ -480,7 +516,9 @@ public sealed class ControlWheelWindow : Window
         Canvas.SetLeft(_knobHoverScrim, KnobCx - 31);
         Canvas.SetTop(_knobHoverScrim, KnobCy - 31);
 
+        _knobElements.Add(_knobGlow);
         _knobElements.Add(_knobDisc);
+        _knobElements.Add(_knobTrackBack);
         _knobElements.Add(_knobProgressTrack);
         _knobElements.Add(artHost);
         _knobElements.Add(_knobRim);
@@ -503,7 +541,7 @@ public sealed class ControlWheelWindow : Window
         Canvas.SetLeft(_deckFrame, 16);
         Canvas.SetTop(_deckFrame, 16);
 
-        var grid = new Grid { Margin = new Thickness(10, 0, 8, 0) };
+        var grid = new Grid { Margin = new Thickness(10, 0, 8, 5) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -560,12 +598,45 @@ public sealed class ControlWheelWindow : Window
         Grid.SetColumn(controls, 2);
         grid.Children.Add(controls);
 
-        _deckFrame.Child = grid;
+        // Hairline progress bar along the bottom edge of the mini deck.
+        var deckRoot = new Grid();
+        deckRoot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        deckRoot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(8) });
+        deckRoot.Children.Add(grid);
+
+        var progressTrack = new Border
+        {
+            Height = 3,
+            Margin = new Thickness(18, 0, 18, 0),
+            CornerRadius = new CornerRadius(1.5),
+            Background = FaintWhite,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Child = _deckProgressFill = new Border
+            {
+                Height = 3,
+                CornerRadius = new CornerRadius(1.5),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Width = 0
+            }
+        };
+        _deckProgressFill.SetResourceReference(Border.BackgroundProperty, "AccentGradientBrush");
+        Grid.SetRow(progressTrack, 1);
+        deckRoot.Children.Add(progressTrack);
+
+        _deckFrame.Child = deckRoot;
         _deckCollapsedLayer.Children.Add(_deckFrame);
     }
 
     private void BuildWheelLayer()
     {
+        // Soft accent halo behind the glass.
+        var halo = new Ellipse { Width = DiscR * 2 + 22, Height = DiscR * 2 + 22, Opacity = 0.4, IsHitTestVisible = false };
+        halo.SetResourceReference(Shape.FillProperty, "AccentGlowBrush");
+        Canvas.SetLeft(halo, WheelCx - DiscR - 11);
+        Canvas.SetTop(halo, WheelCy - DiscR - 11);
+        _wheelLayer.Children.Add(halo);
+
         // Soft shadow disc.
         _disc = new Ellipse { Width = DiscR * 2, Height = DiscR * 2, IsHitTestVisible = false };
         _disc.SetResourceReference(Shape.FillProperty, "GlassStrongBrush");
@@ -607,9 +678,39 @@ public sealed class ControlWheelWindow : Window
         };
         Canvas.SetLeft(sheen, WheelCx - DiscR + 10);
         Canvas.SetTop(sheen, WheelCy - DiscR + 10);
+        // Inner vignette for depth.
+        var vignette = new Ellipse { Width = DiscR * 2 - 2, Height = DiscR * 2 - 2, IsHitTestVisible = false };
+        var vignetteFill = new RadialGradientBrush
+        {
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 0.55),
+                new GradientStop(Color.FromArgb(0x4E, 0, 0, 0), 0.86),
+                new GradientStop(Color.FromArgb(0x96, 0, 0, 0), 1.0)
+            }
+        };
+        vignetteFill.Freeze();
+        vignette.Fill = vignetteFill;
+        Canvas.SetLeft(vignette, WheelCx - DiscR + 1);
+        Canvas.SetTop(vignette, WheelCy - DiscR + 1);
+
+        // Accent rim that picks up the theme color.
+        var accentRim = new Ellipse
+        {
+            Width = DiscR * 2 - 1.5,
+            Height = DiscR * 2 - 1.5,
+            StrokeThickness = 1.4,
+            IsHitTestVisible = false
+        };
+        accentRim.SetResourceReference(Shape.StrokeProperty, "AccentEdgeBrush");
+        Canvas.SetLeft(accentRim, WheelCx - DiscR + 0.75);
+        Canvas.SetTop(accentRim, WheelCy - DiscR + 0.75);
+
         _wheelLayer.Children.Add(_disc);
         _wheelLayer.Children.Add(ambient);
+        _wheelLayer.Children.Add(vignette);
         _wheelLayer.Children.Add(rim);
+        _wheelLayer.Children.Add(accentRim);
         _wheelLayer.Children.Add(sheen);
 
         // Seek track + arc.
@@ -626,6 +727,18 @@ public sealed class ControlWheelWindow : Window
         Canvas.SetTop(seekTrack, WheelCy - SeekR);
         _wheelLayer.Children.Add(seekTrack);
 
+        // Soft glow under the played arc.
+        _seekGlow = new Path
+        {
+            StrokeThickness = 10,
+            Opacity = 0.2,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            IsHitTestVisible = false
+        };
+        _seekGlow.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
+        _wheelLayer.Children.Add(_seekGlow);
+
         _seekPath = new Path
         {
             StrokeThickness = 4,
@@ -635,6 +748,10 @@ public sealed class ControlWheelWindow : Window
         };
         _seekPath.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
         _wheelLayer.Children.Add(_seekPath);
+
+        _seekThumbHalo = new Ellipse { Width = 22, Height = 22, IsHitTestVisible = false, Opacity = 0.3 };
+        _seekThumbHalo.SetResourceReference(Shape.FillProperty, "AccentBrush");
+        _wheelLayer.Children.Add(_seekThumbHalo);
 
         _seekThumb = new Ellipse { Width = 12, Height = 12, Fill = Brushes.White, IsHitTestVisible = false };
         _wheelLayer.Children.Add(_seekThumb);
@@ -651,6 +768,18 @@ public sealed class ControlWheelWindow : Window
         };
         _wheelLayer.Children.Add(volumeTrack);
 
+        // Soft glow under the volume arc.
+        _volumeGlow = new Path
+        {
+            StrokeThickness = 17,
+            Opacity = 0.16,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            IsHitTestVisible = false
+        };
+        _volumeGlow.SetResourceReference(Shape.StrokeProperty, "SecondaryAccentBrush");
+        _wheelLayer.Children.Add(_volumeGlow);
+
         _volumePath = new Path
         {
             StrokeThickness = 9,
@@ -658,14 +787,20 @@ public sealed class ControlWheelWindow : Window
             StrokeEndLineCap = PenLineCap.Round,
             IsHitTestVisible = false
         };
-        _volumePath.SetResourceReference(Shape.StrokeProperty, "SecondaryAccentBrush");
+        _volumePath.SetResourceReference(Shape.StrokeProperty, "SecondaryGradientBrush");
         _wheelLayer.Children.Add(_volumePath);
+
+        _volumeThumbHalo = new Ellipse { Width = 26, Height = 26, IsHitTestVisible = false, Opacity = 0.3 };
+        _volumeThumbHalo.SetResourceReference(Shape.FillProperty, "SecondaryAccentBrush");
+        _wheelLayer.Children.Add(_volumeThumbHalo);
 
         _volumeThumb = new Ellipse { Width = 14, Height = 14, Fill = Brushes.White, IsHitTestVisible = false };
         _wheelLayer.Children.Add(_volumeThumb);
 
         // Quick actions ring.
         _wheelLayer.Children.Add(_quickLayer);
+        _quickGuideRing = new Ellipse { Stroke = VeryFaintWhite, StrokeThickness = 1, Fill = Brushes.Transparent, IsHitTestVisible = false };
+        _quickLayer.Children.Add(_quickGuideRing);
         BuildQuickButtons();
 
         // Transport buttons.
@@ -680,6 +815,21 @@ public sealed class ControlWheelWindow : Window
         Canvas.SetLeft(_nextButton, WheelCx + TransportR - 26);
         Canvas.SetTop(_nextButton, WheelCy - 26);
         _wheelLayer.Children.Add(_nextButton);
+
+        // Accent ring around the play/pause puck.
+        _centerRing = new Ellipse
+        {
+            Width = 104,
+            Height = 104,
+            StrokeThickness = 1.5,
+            Fill = Brushes.Transparent,
+            Opacity = 0.35,
+            IsHitTestVisible = false
+        };
+        _centerRing.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
+        Canvas.SetLeft(_centerRing, WheelCx - 52);
+        Canvas.SetTop(_centerRing, WheelCy - 52);
+        _wheelLayer.Children.Add(_centerRing);
 
         // Centre play/pause puck.
         _centerButton = CreateRoundButton(88, "\uE768", "Play or pause", 30, "AccentGradientBrush", "OnAccentBrush",
@@ -892,6 +1042,15 @@ public sealed class ControlWheelWindow : Window
         AddDeckQuick(quickRow, "shuffle", "\uE8B1", "Shuffle", () => _ = SafeAsync(() => _playback.SetShuffleAsync(!_player.IsShuffleOn)));
         AddDeckQuick(quickRow, "like", "\uEB51", "Save to Liked Songs", OnLike);
         AddDeckQuick(quickRow, "repeat", "\uE8EE", "Repeat", OnRepeat);
+        quickRow.Children.Add(new Border
+        {
+            Width = 1,
+            Height = 14,
+            Background = FaintWhite,
+            Margin = new Thickness(5, 0, 5, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        });
         AddDeckQuick(quickRow, "open", "\uE80F", "Open Goatify", () => OpenMainRequested?.Invoke(this, EventArgs.Empty));
         AddDeckQuick(quickRow, "pin", "\uE718", "Keep open", TogglePin);
         AddDeckQuick(quickRow, "lock", "\uE72E", "Lock widgets", () => _settings.Update(s => s.WidgetsLocked = !s.WidgetsLocked));
@@ -935,7 +1094,7 @@ public sealed class ControlWheelWindow : Window
             var button = CreateRoundButton(34, def.Glyph, def.Tip, 13.5, "GlassButtonBg", "TextPrimaryBrush", () => OnQuickAction(id));
             button.Tag = id;
             AutomationProperties.SetName(button, def.Tip);
-            var label = new TextBlock
+            var chipText = new TextBlock
             {
                 Text = def.Id switch
                 {
@@ -947,16 +1106,28 @@ public sealed class ControlWheelWindow : Window
                 },
                 FontFamily = UiFont,
                 FontSize = 9.5,
-                FontWeight = FontWeights.Medium,
+                FontWeight = FontWeights.SemiBold,
                 TextAlignment = TextAlignment.Center,
-                Width = 56,
-                Visibility = Visibility.Collapsed,
                 IsHitTestVisible = false
             };
-            label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-            _quickButtons.Add(new QuickButton(id, button, label, def.Angle));
+            chipText.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+            var chipFill = new SolidColorBrush(Color.FromArgb(0xA6, 0x06, 0x0A, 0x12));
+            chipFill.Freeze();
+            var chip = new Border
+            {
+                Width = 56,
+                CornerRadius = new CornerRadius(8),
+                Background = chipFill,
+                BorderBrush = FaintWhite,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(4, 2, 4, 2),
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false,
+                Child = chipText
+            };
+            _quickButtons.Add(new QuickButton(id, button, chip, def.Angle));
             _quickLayer.Children.Add(button);
-            _quickLayer.Children.Add(label);
+            _quickLayer.Children.Add(chip);
         }
     }
 
@@ -975,6 +1146,15 @@ public sealed class ControlWheelWindow : Window
         var quickFont = _largeTargets ? 15 : 13.5;
         var quickR = _largeTargets ? 101 : 106;
 
+        if (_quickGuideRing != null)
+        {
+            _quickGuideRing.Visibility = deck ? Visibility.Collapsed : Visibility.Visible;
+            _quickGuideRing.Width = quickR * 2;
+            _quickGuideRing.Height = quickR * 2;
+            Canvas.SetLeft(_quickGuideRing, WheelCx - quickR);
+            Canvas.SetTop(_quickGuideRing, WheelCy - quickR);
+        }
+
         foreach (var qb in _quickButtons)
         {
             var visible = !deck && qb.Id switch
@@ -989,13 +1169,14 @@ public sealed class ControlWheelWindow : Window
             qb.Button.Height = quickSize;
             if (qb.Button.Content is TextBlock tb) tb.FontSize = quickFont;
 
+            // Orb dial: four actions sit on the diagonals like compass points.
             double angle = orb
                 ? qb.Id switch
                 {
                     "like" => 45,
+                    "mute" => 135,
+                    "hide" => 225,
                     "open" => 315,
-                    "hide" => 135,
-                    "mute" => 337.5,
                     _ => qb.Angle
                 }
                 : qb.Angle;
@@ -1004,16 +1185,20 @@ public sealed class ControlWheelWindow : Window
             Canvas.SetLeft(qb.Button, cx - quickSize / 2);
             Canvas.SetTop(qb.Button, cy - quickSize / 2);
 
-            if (qb.Label != null)
+            if (qb.LabelChip != null)
             {
-                qb.Label.Visibility = visible && ring ? Visibility.Visible : Visibility.Collapsed;
-                qb.Label.Width = 56;
-                Canvas.SetLeft(qb.Label, cx - 28);
+                qb.LabelChip.Visibility = visible && ring ? Visibility.Visible : Visibility.Collapsed;
                 // Labels for the two lower buttons sit above the button so they clear the volume readout.
                 var labelAbove = !orb && (Math.Abs(qb.Angle - 157.5) < 0.1 || Math.Abs(qb.Angle - 202.5) < 0.1);
-                Canvas.SetTop(qb.Label, labelAbove ? cy - quickSize / 2 - 16 : cy + quickSize / 2 + 1);
+                Canvas.SetLeft(qb.LabelChip, cx - 28);
+                Canvas.SetTop(qb.LabelChip, labelAbove ? cy - quickSize / 2 - 24 : cy + quickSize / 2 + 4);
             }
         }
+
+        // Per-style arc weights: Orb uses a slim seek ring, Command Ring a bolder one.
+        if (_seekPath != null) _seekPath.StrokeThickness = orb ? 3 : ring ? 5 : 4;
+        if (_seekGlow != null) _seekGlow.StrokeThickness = (_seekPath?.StrokeThickness ?? 4) + 6;
+        if (_knobGlow != null) _knobGlow.Opacity = _reduceEffects ? 0 : orb ? 0.68 : ring ? 0.34 : 0.5;
 
         if (_knobHoverGlyph != null) _knobHoverGlyph.FontSize = _largeTargets ? 24 : 21;
         UpdateLayerSizes();
@@ -1076,6 +1261,7 @@ public sealed class ControlWheelWindow : Window
             _deckCollapsedLayer.Visibility = Visibility.Collapsed;
             _knobLayer.Visibility = Visibility.Collapsed;
             _wheelLayer.Visibility = Visibility.Collapsed;
+            AnimateLayerIn(_deckExpandedLayer, 0.5, 0.5);
         }
         else
         {
@@ -1087,6 +1273,7 @@ public sealed class ControlWheelWindow : Window
             _knobLayer.Visibility = Visibility.Collapsed;
             _deckCollapsedLayer.Visibility = Visibility.Collapsed;
             _deckExpandedLayer.Visibility = Visibility.Collapsed;
+            AnimateLayerIn(_wheelLayer, WheelCx / WheelWidth, WheelCy / WheelHeight);
         }
 
         (left, top) = ClampToRect(left, top, Width, Height, work);
@@ -1115,6 +1302,7 @@ public sealed class ControlWheelWindow : Window
             Height = DeckCollapsedHeight;
             _deckCollapsedLayer.Visibility = Visibility.Visible;
             _deckExpandedLayer.Visibility = Visibility.Collapsed;
+            AnimateLayerIn(_deckCollapsedLayer, 0.5, 0.5);
         }
         else
         {
@@ -1122,6 +1310,7 @@ public sealed class ControlWheelWindow : Window
             Height = KnobHeight;
             _knobLayer.Visibility = Visibility.Visible;
             _wheelLayer.Visibility = Visibility.Collapsed;
+            AnimateLayerIn(_knobLayer, KnobCx / KnobWidth, KnobCy / KnobHeight);
         }
         PositionCollapsed();
         RefreshVisuals();
@@ -1177,6 +1366,59 @@ public sealed class ControlWheelWindow : Window
         RenderingBias = RenderingBias.Performance
     };
 
+    /// <summary>Fades the play glyph scrim in on the collapsed knob and fades it out on leave.</summary>
+    private void UpdateKnobHover(bool animate)
+    {
+        if (_knobHoverScrim == null) return;
+        var show = _pointerInside && !_expanded && _style != "deck";
+        if (animate && _knobHoverTarget == show) return;
+        _knobHoverTarget = show;
+        if (!animate || _reduceEffects || _settings.Settings.ReducedMotion)
+        {
+            _knobHoverScrim.BeginAnimation(UIElement.OpacityProperty, null);
+            _knobHoverScrim.Opacity = show ? 1 : 0;
+            return;
+        }
+        _knobHoverScrim.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(show ? 1 : 0, TimeSpan.FromMilliseconds(130))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        });
+    }
+
+    /// <summary>Soft pop-in for a layer that just became visible (skipped when effects are reduced).</summary>
+    private void AnimateLayerIn(FrameworkElement layer, double originX, double originY)
+    {
+        layer.BeginAnimation(UIElement.OpacityProperty, null);
+        if (_reduceEffects || _settings.Settings.ReducedMotion)
+        {
+            layer.Opacity = 1;
+            layer.RenderTransform = Transform.Identity;
+            return;
+        }
+        var scale = new ScaleTransform(0.94, 0.94);
+        layer.RenderTransformOrigin = new Point(originX, originY);
+        layer.RenderTransform = scale;
+        layer.Opacity = 0;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(170);
+        layer.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, 1, duration) { EasingFunction = ease });
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, 1, duration) { EasingFunction = ease });
+    }
+
+    private static Brush FreezeHoverScrimFill()
+    {
+        var brush = new RadialGradientBrush(Color.FromArgb(0xE0, 0x00, 0x00, 0x00), Color.FromArgb(0xA6, 0x00, 0x00, 0x00))
+        {
+            RadiusX = 0.72,
+            RadiusY = 0.72,
+            GradientOrigin = new Point(0.5, 0.42),
+            Center = new Point(0.5, 0.5)
+        };
+        brush.Freeze();
+        return brush;
+    }
+
     // -----------------------------------------------------------------
     // Player synchronisation
     // -----------------------------------------------------------------
@@ -1225,7 +1467,7 @@ public sealed class ControlWheelWindow : Window
         {
             _knobProgressTrack.Stroke = _showProgress ? FaintWhite : TransparentBrush;
             _knobProgressPath.StrokeThickness = _showProgress ? 3 : 0;
-            _knobHoverScrim.Opacity = _pointerInside && !_expanded ? 1 : 0;
+            UpdateKnobHover(animate: true);
             _knobHoverGlyph.Text = playGlyph;
             if (_knobProgressPath != null)
             {
@@ -1248,6 +1490,11 @@ public sealed class ControlWheelWindow : Window
             _deckPlayGlyph.Text = playGlyph;
             _deckVolumeGlyph.Text = volume <= 0 ? "\uE74F" : "\uE767";
             _deckPlayGlyph.Opacity = hasTrack ? 1 : 0.55;
+            if (_deckProgressFill != null)
+            {
+                _deckProgressFill.Width = Math.Clamp(hasTrack ? progress : 0, 0, 1) * 268;
+                _deckProgressFill.Opacity = hasTrack ? 1 : 0;
+            }
         }
 
         // ---------------- Expanded wheel ----------------
@@ -1274,18 +1521,32 @@ public sealed class ControlWheelWindow : Window
                 if (forceArt || Math.Abs(sweep - _lastSeekSweep) > 0.1)
                 {
                     _lastSeekSweep = sweep;
-                    _seekPath.Visibility = seekProgress > 0.0005 ? Visibility.Visible : Visibility.Collapsed;
+                    var arcVisible = seekProgress > 0.0005 ? Visibility.Visible : Visibility.Collapsed;
+                    _seekPath.Visibility = arcVisible;
                     _seekPath.Data = BuildArc(WheelCx, WheelCy, SeekR, 0, sweep);
+                    if (_seekGlow != null)
+                    {
+                        _seekGlow.Visibility = arcVisible;
+                        _seekGlow.Data = _seekPath.Data;
+                    }
                 }
                 var p = Polar(WheelCx, WheelCy, SeekR, seekProgress * 360);
                 _seekThumb.Visibility = Visibility.Visible;
                 Canvas.SetLeft(_seekThumb, p.X - _seekThumb!.Width / 2);
                 Canvas.SetTop(_seekThumb, p.Y - _seekThumb.Height / 2);
+                if (_seekThumbHalo != null)
+                {
+                    _seekThumbHalo.Visibility = Visibility.Visible;
+                    Canvas.SetLeft(_seekThumbHalo, p.X - _seekThumbHalo.Width / 2);
+                    Canvas.SetTop(_seekThumbHalo, p.Y - _seekThumbHalo.Height / 2);
+                }
             }
             else
             {
                 _seekPath.Visibility = Visibility.Collapsed;
                 _seekThumb.Visibility = Visibility.Collapsed;
+                if (_seekGlow != null) _seekGlow.Visibility = Visibility.Collapsed;
+                if (_seekThumbHalo != null) _seekThumbHalo.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -1296,13 +1557,25 @@ public sealed class ControlWheelWindow : Window
             if (forceArt || Math.Abs(sweep - _lastVolumeSweep) > 0.1)
             {
                 _lastVolumeSweep = sweep;
-                _volumePath.Visibility = volumePercent > 0.2 ? Visibility.Visible : Visibility.Collapsed;
+                var arcVisible = volumePercent > 0.2 ? Visibility.Visible : Visibility.Collapsed;
+                _volumePath.Visibility = arcVisible;
                 _volumePath.Data = BuildArc(WheelCx, WheelCy, VolumeR, 225, sweep);
+                if (_volumeGlow != null)
+                {
+                    _volumeGlow.Visibility = arcVisible;
+                    _volumeGlow.Data = _volumePath.Data;
+                }
             }
             var p = Polar(WheelCx, WheelCy, VolumeR, 225 + 270 * volumePercent / 100.0);
             _volumeThumb.Visibility = Visibility.Visible;
             Canvas.SetLeft(_volumeThumb, p.X - _volumeThumb!.Width / 2);
             Canvas.SetTop(_volumeThumb, p.Y - _volumeThumb.Height / 2);
+            if (_volumeThumbHalo != null)
+            {
+                _volumeThumbHalo.Visibility = Visibility.Visible;
+                Canvas.SetLeft(_volumeThumbHalo, p.X - _volumeThumbHalo.Width / 2);
+                Canvas.SetTop(_volumeThumbHalo, p.Y - _volumeThumbHalo.Height / 2);
+            }
         }
         if (_style != "deck" && _volumeReadoutText != null) _volumeReadoutText.Text = $"{Math.Round(volumePercent):0}%";
         if (_style != "deck" && _volumeCenterGlyph != null) _volumeCenterGlyph.Text = volumePercent <= 0.5 && _arcDrag != ArcDragMode.Volume ? "\uE74F" : "\uE767";
@@ -1550,14 +1823,14 @@ public sealed class ControlWheelWindow : Window
             _expandTimer.Stop();
             _expandTimer.Start();
         }
-        if (_knobHoverScrim != null) _knobHoverScrim.Opacity = _expanded ? 0 : 1;
+        UpdateKnobHover(animate: true);
     }
 
     private void OnMouseLeaveWindow(object sender, MouseEventArgs e)
     {
         _pointerInside = false;
         _expandTimer.Stop();
-        if (_knobHoverScrim != null && !_expanded) _knobHoverScrim.Opacity = 0;
+        UpdateKnobHover(animate: true);
         if (_expanded && !_pinned) ScheduleCollapse();
     }
 

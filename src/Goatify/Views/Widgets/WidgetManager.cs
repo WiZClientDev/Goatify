@@ -21,6 +21,7 @@ public sealed class WidgetManager : IDisposable
     private bool _disposed;
     private bool _temporarilyHidden;
     private (bool Wheel, bool Pill, bool Bar, bool Card) _lastEnabled;
+    private (bool Wheel, bool Pill, bool Bar, bool Card, bool Locked, bool Progress, bool ReduceEffects, bool Topmost, string Style, bool Hover, bool Large)? _lastSyncKey;
 
     public WidgetManager(SettingsService settings, PlayerState player, PlaybackService playback, ThemeService theme)
     {
@@ -50,6 +51,12 @@ public sealed class WidgetManager : IDisposable
         try
         {
             var s = _settings.Settings;
+            // Slider drags raise Changed ~100 times a second. Skip the whole widget sync when
+            // nothing a widget reads has changed.
+            var syncKey = (s.ShowControlWheel, s.ShowMiniPill, s.ShowCompactBar, s.ShowAlbumCard,
+                s.WidgetsLocked, s.ShowWidgetProgress, s.ReduceEffects, s.WidgetsTopmost,
+                s.WheelStyle ?? "", s.WheelHoverExpand, s.WheelLargeTargets);
+            if (syncKey == _lastSyncKey) return;
             var enabled = (s.ShowControlWheel, s.ShowMiniPill, s.ShowCompactBar, s.ShowAlbumCard);
 
             // Explicitly turning a widget on in Settings or the tray always makes it visible again.
@@ -67,6 +74,7 @@ public sealed class WidgetManager : IDisposable
             SyncWindow(WidgetKind.AlbumCard, s.ShowAlbumCard, WidgetHostWindow.CardWidth, WidgetHostWindow.CardHeight, s);
 
             _lastEnabled = enabled;
+            _lastSyncKey = syncKey;
         }
         catch (Exception ex)
         {

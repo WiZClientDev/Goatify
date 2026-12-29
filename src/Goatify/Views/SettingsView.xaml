@@ -306,7 +306,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Step 2: link the built-in player with a pairing code -->
+                                <!-- Step 2: choose the player: Spotify Soloist (official) or the built-in pairing-code engine -->
                                 <Border Style="{StaticResource SoftCardStyle}" Padding="18" Margin="0,12,0,0">
                                     <StackPanel>
                                         <Grid>
@@ -320,47 +320,85 @@
                                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
                                             <StackPanel Grid.Column="1" Margin="10,0,10,0" VerticalAlignment="Center">
-                                                <TextBlock Text="IN-APP PLAYER · PAIRING CODE" Style="{StaticResource OverlineTextStyle}"/>
-                                                <TextBlock Text="Link Goatify's built-in player" Style="{StaticResource H3TextStyle}" FontSize="14" Margin="0,1,0,0"/>
+                                                <TextBlock Text="IN-APP PLAYER · SPOTIFY SOLOIST" Style="{StaticResource OverlineTextStyle}"/>
+                                                <TextBlock Text="Choose how Goatify plays music" Style="{StaticResource H3TextStyle}" FontSize="14" Margin="0,1,0,0"/>
                                             </StackPanel>
                                             <Border Grid.Column="2" Style="{StaticResource PillBadgeStyle}" Background="{DynamicResource SuccessSoftBrush}" VerticalAlignment="Center"
-                                                    Visibility="{Binding HasPlaybackLink, Converter={StaticResource BoolToVis}}">
+                                                    Visibility="{Binding PlayerReady, Converter={StaticResource BoolToVis}}">
                                                 <TextBlock Text="Done" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
                                             </Border>
                                         </Grid>
 
-                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding NeedsPlaybackLink, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding NeedsSoloistSetup, Converter={StaticResource BoolToVis}}">
                                             <TextBlock Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap" LineHeight="19"
-                                                       Text="Goatify shows a short code and opens spotify.com/pair. Approve it once and the built-in engine plays your music — no Spotify desktop app needed."/>
-                                            <Button Content="{Binding ConnectButtonText}" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Left"
-                                                    MinWidth="170" Margin="0,10,0,0" Command="{Binding ConnectCommand}" IsEnabled="{Binding CanConnect}"
-                                                    Visibility="{Binding IsPairing, Converter={StaticResource InvBoolToVis}}"/>
+                                                       Text="Spotify Soloist is Spotify's own player for apps. Use it when the built-in player cannot play songs on your account, because Spotify refuses its audio key. Soloist needs Spotify Premium and plays through your normal Windows sound output."/>
+                                            <Button Content="Open Spotify Soloist key page" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left"
+                                                    MinWidth="210" Margin="0,10,0,0" Command="{Binding OpenSoloistKeyPageCommand}"/>
+                                            <Grid Margin="0,10,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Style="{StaticResource InputTextBoxStyle}" Text="{Binding SoloistApiKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         MaxLength="512" VerticalAlignment="Center" ToolTip="Paste the API key from developer.spotify.com/dashboard/soloist"/>
+                                                <Button Grid.Column="1" Content="{Binding SoloistSaveButtonText}" Style="{StaticResource PrimaryButtonStyle}" Margin="8,0,0,0"
+                                                        MinWidth="210" Command="{Binding SaveSoloistKeyCommand}" IsEnabled="{Binding CanSaveSoloist}"/>
+                                            </Grid>
+                                            <TextBlock Text="{Binding SoloistStatusText}" Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                                       Visibility="{Binding HasSoloistStatus, Converter={StaticResource BoolToVis}}"/>
+                                            <TextBlock Text="{Binding SoloistErrorText}" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource DangerBrush}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                                       Visibility="{Binding HasSoloistError, Converter={StaticResource BoolToVis}}"/>
+                                            <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="17"
+                                                       Text="Goatify downloads Soloist from Spotify after you save your key. First time only: open the Spotify app on your phone or PC, pick this device in the device list and start a song once. After that you can keep Spotify closed."/>
                                         </StackPanel>
 
-                                        <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                                CornerRadius="12" Padding="16,12" Margin="38,12,0,0"
-                                                Visibility="{Binding IsPairing, Converter={StaticResource BoolToVis}}">
-                                            <StackPanel>
-                                                <TextBlock Text="Enter this code on spotify.com/pair" Style="{StaticResource BodyTextStyle}"/>
-                                                <Border Background="{DynamicResource SurfaceElevatedBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                                        BorderThickness="1" CornerRadius="12" Padding="18,8" Margin="0,8,0,0" HorizontalAlignment="Left">
-                                                    <TextBlock Text="{Binding PairingCodeDisplay}" FontFamily="Cascadia Mono, Consolas, Segoe UI"
-                                                               FontSize="30" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                </Border>
-                                                <TextBlock Text="Approve Goatify on Spotify. This page updates on its own."
-                                                           Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                                    <Button Content="Open spotify.com/pair" Style="{StaticResource PrimaryButtonStyle}" MinWidth="170"
-                                                            Command="{Binding OpenPairingCommand}"/>
-                                                    <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" MinWidth="84" Margin="8,0,0,0"
-                                                            Command="{Binding CancelPairingCommand}"/>
-                                                </StackPanel>
+                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding HasSoloistReady, Converter={StaticResource BoolToVis}}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Spotify Soloist is ready. Goatify plays through Spotify's own player." Style="{StaticResource BodySecondaryTextStyle}" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                        </Border>
+                                            <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="17"
+                                                       Text="First time only: open the Spotify app on your phone or PC, pick this device in the device list and start a song once. After that you can keep Spotify closed."/>
+                                        </StackPanel>
 
-                                        <StackPanel Orientation="Horizontal" Margin="38,10,0,0" Visibility="{Binding HasPlaybackLink, Converter={StaticResource BoolToVis}}">
-                                            <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
-                                            <TextBlock Text="Player linked. Goatify streams with its own engine." Style="{StaticResource BodySecondaryTextStyle}" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        <StackPanel Visibility="{Binding NeedsSoloistSetup, Converter={StaticResource BoolToVis}}">
+                                            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="38,14,0,0"/>
+                                            <TextBlock Style="{StaticResource CaptionTextStyle}" Margin="38,10,0,0" TextWrapping="Wrap" LineHeight="17"
+                                                       Text="Built-in player instead: link it with a pairing code. Some accounts cannot play with it because Spotify refuses the audio key."/>
+
+                                            <StackPanel Margin="38,10,0,0" Visibility="{Binding NeedsPlaybackLink, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap" LineHeight="19"
+                                                           Text="Goatify shows a short code and opens spotify.com/pair. Approve it once and the built-in engine plays your music — no Spotify desktop app needed."/>
+                                                <Button Content="{Binding ConnectButtonText}" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left"
+                                                        MinWidth="170" Margin="0,10,0,0" Command="{Binding ConnectCommand}" IsEnabled="{Binding CanConnect}"
+                                                        Visibility="{Binding IsPairing, Converter={StaticResource InvBoolToVis}}"/>
+                                            </StackPanel>
+
+                                            <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                                    CornerRadius="12" Padding="16,12" Margin="38,12,0,0"
+                                                    Visibility="{Binding IsPairing, Converter={StaticResource BoolToVis}}">
+                                                <StackPanel>
+                                                    <TextBlock Text="Enter this code on spotify.com/pair" Style="{StaticResource BodyTextStyle}"/>
+                                                    <Border Background="{DynamicResource SurfaceElevatedBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                                            BorderThickness="1" CornerRadius="12" Padding="18,8" Margin="0,8,0,0" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding PairingCodeDisplay}" FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                                                                   FontSize="30" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    </Border>
+                                                    <TextBlock Text="Approve Goatify on Spotify. This page updates on its own."
+                                                               Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                                        <Button Content="Open spotify.com/pair" Style="{StaticResource PrimaryButtonStyle}" MinWidth="170"
+                                                                Command="{Binding OpenPairingCommand}"/>
+                                                        <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" MinWidth="84" Margin="8,0,0,0"
+                                                                Command="{Binding CancelPairingCommand}"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <StackPanel Orientation="Horizontal" Margin="38,10,0,0" Visibility="{Binding HasPlaybackLink, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Player linked. Goatify uses the built-in engine until Spotify Soloist is set up." Style="{StaticResource BodySecondaryTextStyle}" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                            </StackPanel>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
@@ -407,7 +445,7 @@
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="Streaming inside Goatify" Style="{StaticResource H3TextStyle}" FontSize="14"/>
                                             <TextBlock Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"
-                                                       Text="Goatify streams music through its built-in engine. You can keep the Spotify desktop app closed — Goatify does not need it."/>
+                                                       Text="Goatify streams music through Spotify Soloist or its built-in engine. You can keep the Spotify desktop app closed — Goatify does not need it."/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>

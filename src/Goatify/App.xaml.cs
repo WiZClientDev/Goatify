@@ -151,13 +151,36 @@ public partial class App : Application
         }
     }
 
+    private bool _settingsWired;
+    private bool _lastLaunchAtStartup;
+    private bool _lastHotkeys;
+    private bool _lastWidgetsLocked;
+    private (bool Wheel, bool Pill, bool Bar, bool Card) _lastWidgets;
+
     private void OnSettingsChanged(object? sender, EventArgs e)
     {
+        // Settings change on every slider tick. Only touch the tray, autostart and hotkeys
+        // when one of their own values changed; everything else is handled by its owner.
         var s = Services.Settings.Settings;
         try { Services.Widgets.SyncWithSettings(); } catch (Exception ex) { Log.Error("Widget sync failed", ex); }
-        try { Services.Tray.UpdateWidgets(s.ShowControlWheel, s.ShowMiniPill, s.ShowCompactBar, s.ShowAlbumCard, s.WidgetsLocked); } catch { }
-        try { Services.Startup.Reconcile(s.LaunchAtStartup); } catch (Exception ex) { Log.Warn("Startup update failed", ex); }
-        try { Services.Hotkeys.SetEnabled(s.UseGlobalHotkeys); } catch (Exception ex) { Log.Warn("Hotkey update failed", ex); }
+        var widgets = (s.ShowControlWheel, s.ShowMiniPill, s.ShowCompactBar, s.ShowAlbumCard);
+        if (!_settingsWired || widgets != _lastWidgets || s.WidgetsLocked != _lastWidgetsLocked)
+        {
+            try { Services.Tray.UpdateWidgets(s.ShowControlWheel, s.ShowMiniPill, s.ShowCompactBar, s.ShowAlbumCard, s.WidgetsLocked); } catch { }
+        }
+        if (!_settingsWired || s.LaunchAtStartup != _lastLaunchAtStartup)
+        {
+            try { Services.Startup.Reconcile(s.LaunchAtStartup); } catch (Exception ex) { Log.Warn("Startup update failed", ex); }
+        }
+        if (!_settingsWired || s.UseGlobalHotkeys != _lastHotkeys)
+        {
+            try { Services.Hotkeys.SetEnabled(s.UseGlobalHotkeys); } catch (Exception ex) { Log.Warn("Hotkey update failed", ex); }
+        }
+        _settingsWired = true;
+        _lastWidgets = widgets;
+        _lastWidgetsLocked = s.WidgetsLocked;
+        _lastLaunchAtStartup = s.LaunchAtStartup;
+        _lastHotkeys = s.UseGlobalHotkeys;
     }
 
     private void OnMainWindowClosing(object? sender, CancelEventArgs e)

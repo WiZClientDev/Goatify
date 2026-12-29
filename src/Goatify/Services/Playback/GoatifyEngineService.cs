@@ -22,6 +22,9 @@ public sealed class GoatifyEngineService : IDisposable
     private readonly SettingsService _settings;
     private readonly SpotifyAuthService _auth;
     private readonly SpotifyApiClient _api;
+    private readonly SoloistService _soloist;
+    private readonly List<DateTime> _audioKeyErrors = new();
+    private bool _audioKeyRefusalReported;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly SemaphoreSlim _deviceGate = new(1, 1);
     private readonly object _sync = new();
@@ -35,11 +38,12 @@ public sealed class GoatifyEngineService : IDisposable
     private string? _runningDeviceName;
     private volatile bool _logRejected;
 
-    public GoatifyEngineService(SettingsService settings, SpotifyAuthService auth, SpotifyApiClient api)
+    public GoatifyEngineService(SettingsService settings, SpotifyAuthService auth, SpotifyApiClient api, SoloistService soloist)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _auth = auth ?? throw new ArgumentNullException(nameof(auth));
         _api = api ?? throw new ArgumentNullException(nameof(api));
+        _soloist = soloist ?? throw new ArgumentNullException(nameof(soloist));
         EnginePath = ResolveEnginePath();
         CacheDirectory = Path.Combine(_settings.DataDirectory, "engine");
     }
@@ -57,6 +61,12 @@ public sealed class GoatifyEngineService : IDisposable
 
     /// <summary>True when Spotify explicitly rejected the engine's sign-in credentials.</summary>
     public bool AuthRejected { get; private set; }
+
+    /// <summary>True when the running player is Spotify Soloist instead of the bundled librespot engine.</summary>
+    public bool UsingSoloist { get; private set; }
+
+    /// <summary>True when Spotify refused the audio key for this account, so librespot cannot play songs.</summary>
+    public bool AudioKeysRefused { get; private set; }
 
     public event EventHandler? StatusChanged;
 
@@ -77,6 +87,7 @@ public sealed class GoatifyEngineService : IDisposable
     {
         get
         {
+            if (_soloist.IsReady) return true;
             try { return File.Exists(Path.Combine(CacheDirectory, "credentials.json")); }
             catch { return false; }
         }
@@ -138,11 +149,22 @@ public sealed class GoatifyEngineService : IDisposable
             LastStartFailed = false;
             AuthRejected = false;
             LastError = null;
+            UsingSoloist = false;
+            AudioKeysRefused = false;
+            _audioKeyRefusalReported = false;
+            lock (_audioKeyErrors) _audioKeyErrors.Clear();
 
             if (!_auth.IsAuthenticated)
             {
                 Fail("Sign in with Spotify to start the Goatify engine.", "Engine stopped");
                 return false;
+            }
+
+            // When Spotify Soloist is set up, it is the player. It uses its own Spotify session,
+            // so it works even when Spotify refuses librespot's audio keys.
+            if (_soloist.IsReady)
+            {
+                return await StartSoloistAsync(deviceName, ct).ConfigureAwait(false);
             }
 
             if (!File.Exists(EnginePath))
@@ -209,6 +231,200 @@ public sealed class GoatifyEngineService : IDisposable
         finally
         {
             _lifecycle.Release();
+        }
+    }
+
+    private async Task<bool> StartSoloistAsync(string deviceName, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (!_soloist.IsInstalled)
+            {
+                SetStatus("Downloading Spotify Soloist");
+                try
+                {
+                    await _soloist.EnsureInstalledAsync(null, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Spotify Soloist download failed", ex);
+                    Fail(ex.Message, "Engine error");
+                    return false;
+                }
+            }
+
+            try
+            {
+                await _soloist.EnsureDataKeyAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Applying the saved Spotify Soloist API key failed", ex);
+                Fail("The saved Spotify Soloist API key could not be applied. Save the key again in Settings.", "Engine error");
+                return false;
+            }
+
+            var outcome = await LaunchSoloistAsync(deviceName, ct).ConfigureAwait(false);
+            if (outcome.Ok)
+            {
+                UsingSoloist = true;
+                return true;
+            }
+
+            await StopCoreAsync().ConfigureAwait(false);
+
+            if (outcome.ExitCode == 10)
+            {
+                if (attempt == 0)
+                {
+                    // Spotify Soloist builds expire 90 days after their build date. Get a new build and retry once.
+                    Log.Warn("Spotify Soloist build expired. Downloading a new build.");
+                    _soloist.EvictBuild();
+                    continue;
+                }
+                Fail("Spotify Soloist needs a newer build, but Spotify has not published one yet. Try again later.", "Engine error");
+                return false;
+            }
+
+            if (outcome.Rejected)
+            {
+                Fail("Spotify rejected the Soloist API key. Create a new key at developer.spotify.com/dashboard/soloist and save it in Settings.", "Engine error");
+                return false;
+            }
+
+            Fail(outcome.Error ?? "Spotify Soloist stopped right after starting. Try again.", "Engine error");
+            return false;
+        }
+        return false;
+    }
+
+    private ProcessStartInfo BuildSoloistStartInfo(string deviceName)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = _soloist.ExePath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = false,
+            WorkingDirectory = _soloist.BuildDirectory
+        };
+        psi.ArgumentList.Add("--device-name");
+        psi.ArgumentList.Add(deviceName);
+        psi.ArgumentList.Add("--integrator-name");
+        psi.ArgumentList.Add("Goatify");
+        psi.ArgumentList.Add("--data-dir");
+        psi.ArgumentList.Add(_soloist.DataDirectory);
+        psi.ArgumentList.Add("--cache-dir");
+        psi.ArgumentList.Add(_soloist.CacheDirectory);
+        psi.ArgumentList.Add("--initial-volume");
+        psi.ArgumentList.Add("70");
+        return psi;
+    }
+
+    private async Task<LaunchOutcome> LaunchSoloistAsync(string deviceName, CancellationToken ct)
+    {
+        var psi = BuildSoloistStartInfo(deviceName);
+        Process process;
+        try
+        {
+            process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            if (!process.Start())
+            {
+                process.Dispose();
+                return new LaunchOutcome(false, false, "Spotify Soloist could not start.", -1);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Spotify Soloist could not start", ex);
+            return new LaunchOutcome(false, false, "Spotify Soloist could not start: " + ex.Message, -1);
+        }
+
+        var signal = new TaskCompletionSource<EngineSignal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runCts = new CancellationTokenSource();
+        lock (_sync)
+        {
+            _process = process;
+            _audio = null;
+            _runCts = runCts;
+            _startupSignal = signal;
+            _runningDeviceName = deviceName;
+        }
+        process.Exited += OnProcessExited;
+        _stderrTask = Task.Run(() => ReadSoloistLogAsync(process, signal, runCts.Token));
+        DeviceId = null;
+        SetStatus("Engine starting");
+
+        try
+        {
+            var completed = await Task.WhenAny(signal.Task, Task.Delay(StartupProbeMs, ct)).ConfigureAwait(false);
+            if (completed == signal.Task)
+            {
+                var s = await signal.Task.ConfigureAwait(false);
+                Log.Warn($"Spotify Soloist failed during startup (exited: {s.Exited}, code: {s.ExitCode}, rejected: {s.Rejected}).");
+                return new LaunchOutcome(false, s.Rejected,
+                    s.Rejected ? null : $"Spotify Soloist stopped during startup (code {s.ExitCode}).", s.ExitCode);
+            }
+            ct.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException)
+        {
+            return new LaunchOutcome(false, false, "Engine start was canceled.", -1);
+        }
+
+        lock (_sync)
+        {
+            if (ReferenceEquals(_startupSignal, signal)) _startupSignal = null;
+        }
+
+        Log.Info($"Goatify engine started (Spotify Soloist, device \"{deviceName}\").");
+        return new LaunchOutcome(true, false, null, 0);
+    }
+
+    private async Task ReadSoloistLogAsync(Process process, TaskCompletionSource<EngineSignal>? signal, CancellationToken ct)
+    {
+        // Soloist messages are needed for the log, not for audio. Drain stderr so the pipe cannot fill.
+        _ = Task.Run(() => DrainAsync(process.StandardError.BaseStream, ct));
+        var logDir = Path.Combine(_settings.DataDirectory, "logs");
+        var logPath = Path.Combine(logDir, "engine.log");
+        try
+        {
+            Directory.CreateDirectory(logDir);
+            var reader = process.StandardOutput;
+            while (!ct.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line == null) break;
+                if (line.Length == 0) continue;
+                var safe = line.Length > 500 ? line[..500] : line;
+                if (IsSoloistRejectedLine(safe))
+                {
+                    _logRejected = true;
+                    Log.Warn($"Spotify Soloist sign-in was rejected: {safe}");
+                    signal?.TrySetResult(new EngineSignal(false, -1, true, safe));
+                }
+                AppendEngineLogLine(logPath, safe);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Reading the Spotify Soloist log failed", ex);
         }
     }
 
@@ -403,7 +619,9 @@ public sealed class GoatifyEngineService : IDisposable
 
             if (IsRunning && !ct.IsCancellationRequested)
             {
-                LastError = "The Goatify player is still connecting. Make sure Spotify Premium is active, then try again.";
+                LastError = UsingSoloist
+                    ? "Spotify Soloist is running. Open the Spotify app on your phone or PC once, pick this device in the device list and start a song once."
+                    : "The Goatify player is still connecting. Make sure Spotify Premium is active, then try again.";
                 SetStatus("Engine not ready", LastError);
             }
             return DeviceId;
@@ -454,6 +672,7 @@ public sealed class GoatifyEngineService : IDisposable
         }
 
         DeviceId = null;
+        UsingSoloist = false;
         if (cts != null)
         {
             try { cts.Cancel(); } catch { }
@@ -513,6 +732,8 @@ public sealed class GoatifyEngineService : IDisposable
         }
 
         DeviceId = null;
+        var wasSoloist = UsingSoloist;
+        UsingSoloist = false;
         var code = SafeExitCode(process);
         try { process.Exited -= OnProcessExited; } catch { }
         try { process.Dispose(); } catch { }
@@ -533,6 +754,21 @@ public sealed class GoatifyEngineService : IDisposable
 
         if (!_disposed)
         {
+            if (wasSoloist && code == 10)
+            {
+                // An expired build never runs again. Remove it so the next start downloads a fresh build.
+                _soloist.EvictBuild();
+                LastError = "Spotify Soloist build expired. Goatify downloads a new build when the player restarts.";
+                SetStatus("Engine stopped", LastError);
+                Log.Warn("Spotify Soloist build expired (code 10). A new build is downloaded on the next start.");
+                return;
+            }
+            if (wasSoloist && _logRejected)
+            {
+                Fail("Spotify rejected the Soloist API key. Create a new key at developer.spotify.com/dashboard/soloist and save it in Settings.", "Engine error");
+                Log.Warn($"Spotify Soloist sign-in was rejected after startup (code {code}).");
+                return;
+            }
             if (_logRejected)
             {
                 // The engine signed in after the startup check, then Spotify rejected it.
@@ -546,6 +782,13 @@ public sealed class GoatifyEngineService : IDisposable
             SetStatus("Engine stopped", LastError);
             Log.Warn($"Goatify engine exited unexpectedly with code {code}.");
         }
+    }
+
+    /// <summary>Removes the stored Spotify Soloist API key and session. Call on disconnect.</summary>
+    public void ForgetSoloistLogin()
+    {
+        UsingSoloist = false;
+        _soloist.SignOut();
     }
 
     /// <summary>Deletes the cached reusable credentials and audio cache. Call while the engine is stopped.</summary>
@@ -585,6 +828,33 @@ public sealed class GoatifyEngineService : IDisposable
     private static int SafeExitCode(Process process)
     {
         try { return process.ExitCode; } catch { return -1; }
+    }
+
+    private static bool IsSoloistRejectedLine(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return false;
+        var lower = line.ToLowerInvariant();
+        if (lower.Contains("unauthorized")) return true;
+        return lower.Contains("api key") && (lower.Contains("invalid") || lower.Contains("rejected") || lower.Contains("expired"));
+    }
+
+    /// <summary>Counts audio key errors from librespot so the app can point the user to Spotify Soloist.</summary>
+    private void RegisterAudioKeyRefusal()
+    {
+        if (AudioKeysRefused) return;
+        var now = DateTime.UtcNow;
+        lock (_audioKeyErrors)
+        {
+            _audioKeyErrors.RemoveAll(t => (now - t).TotalSeconds > 60);
+            _audioKeyErrors.Add(now);
+            if (_audioKeyRefusalReported || _audioKeyErrors.Count < 2) return;
+            _audioKeyRefusalReported = true;
+        }
+        AudioKeysRefused = true;
+        const string message = "Spotify refused the audio key for your account, so the built-in player cannot play songs. Set up Spotify Soloist in Settings to play with Spotify's official player.";
+        LastError = message;
+        SetStatus("Audio keys refused", message);
+        Log.Warn("Spotify refused the engine's audio key. The built-in player cannot play songs on this account; Spotify Soloist is needed.");
     }
 
     private static bool IsRejectedLine(string line)
@@ -632,22 +902,12 @@ public sealed class GoatifyEngineService : IDisposable
                     Log.Warn($"Goatify engine sign-in was rejected: {safe}");
                     signal?.TrySetResult(new EngineSignal(false, -1, true, safe));
                 }
+                else if (safe.Contains("error audio key", StringComparison.OrdinalIgnoreCase))
+                {
+                    RegisterAudioKeyRefusal();
+                }
 
-                try
-                {
-                    var info = new FileInfo(logPath);
-                    if (info.Exists && info.Length > 1_000_000)
-                    {
-                        var old = logPath + ".old";
-                        if (File.Exists(old)) File.Delete(old);
-                        File.Move(logPath, old);
-                    }
-                    File.AppendAllText(logPath, $"{DateTime.Now:HH:mm:ss} {safe}{Environment.NewLine}", Encoding.UTF8);
-                }
-                catch
-                {
-                    // Engine logging must never break audio.
-                }
+                AppendEngineLogLine(logPath, safe);
             }
         }
         catch (OperationCanceledException)
@@ -659,6 +919,25 @@ public sealed class GoatifyEngineService : IDisposable
         catch (Exception ex)
         {
             Log.Warn("Reading the engine log failed", ex);
+        }
+    }
+
+    private static void AppendEngineLogLine(string logPath, string safe)
+    {
+        try
+        {
+            var info = new FileInfo(logPath);
+            if (info.Exists && info.Length > 1_000_000)
+            {
+                var old = logPath + ".old";
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(logPath, old);
+            }
+            File.AppendAllText(logPath, $"{DateTime.Now:HH:mm:ss} {safe}{Environment.NewLine}", Encoding.UTF8);
+        }
+        catch
+        {
+            // Engine logging must never break audio.
         }
     }
 
