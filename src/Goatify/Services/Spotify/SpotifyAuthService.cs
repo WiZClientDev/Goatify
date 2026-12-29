@@ -71,6 +71,7 @@ public sealed class SpotifyAuthService : IDisposable
     private volatile bool _disposed;
     private volatile string? _lastError;
     private volatile SpotifyPairingInfo? _pairing;
+    private volatile bool _userCanceled;
 
     public SpotifyAuthService(SettingsService settings, string dataDirectory)
     {
@@ -162,6 +163,7 @@ public sealed class SpotifyAuthService : IDisposable
         linked.CancelAfter(SignInTimeout);
         lock (_flowGate)
         {
+            _userCanceled = false;
             _flowCts = linked;
         }
 
@@ -256,9 +258,15 @@ public sealed class SpotifyAuthService : IDisposable
         }
         catch (OperationCanceledException)
         {
-            LastError = ct.IsCancellationRequested
+            LastError = _userCanceled || ct.IsCancellationRequested
                 ? "Spotify sign-in was canceled."
                 : "Spotify sign-in timed out. Press Connect to try again.";
+            return false;
+        }
+        catch (SpotifyPairingException ex)
+        {
+            LastError = ex.Message;
+            Log.Warn("Spotify pairing request failed.", ex);
             return false;
         }
         catch (HttpRequestException ex)
@@ -289,6 +297,7 @@ public sealed class SpotifyAuthService : IDisposable
     {
         lock (_flowGate)
         {
+            _userCanceled = true;
             try { _flowCts?.Cancel(); } catch (ObjectDisposedException) { }
         }
     }
@@ -357,6 +366,12 @@ public sealed class SpotifyAuthService : IDisposable
             StoredSession snapshot;
             lock (_tokenGate)
             {
+                // The user disconnected or paired a new session while the refresh was in flight.
+                if (!string.Equals(_refreshToken, refreshToken, StringComparison.Ordinal) ||
+                    !string.Equals(_sessionClientId, DesktopClientId, StringComparison.Ordinal))
+                {
+                    return null;
+                }
                 _sessionClientId = DesktopClientId;
                 _accessToken = payload.AccessToken;
                 _refreshToken = string.IsNullOrWhiteSpace(payload.RefreshToken) ? refreshToken : payload.RefreshToken;

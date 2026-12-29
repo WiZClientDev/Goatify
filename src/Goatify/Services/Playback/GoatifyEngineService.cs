@@ -33,6 +33,7 @@ public sealed class GoatifyEngineService : IDisposable
     private TaskCompletionSource<EngineSignal>? _startupSignal;
     private bool _disposed;
     private string? _runningDeviceName;
+    private volatile bool _logRejected;
 
     public GoatifyEngineService(SettingsService settings, SpotifyAuthService auth, SpotifyApiClient api)
     {
@@ -256,7 +257,11 @@ public sealed class GoatifyEngineService : IDisposable
         Process process;
         try
         {
-            lock (_sync) _startupSignal = signal;
+            lock (_sync)
+            {
+                _startupSignal = signal;
+                _logRejected = false;
+            }
             process = new Process { StartInfo = psi, EnableRaisingEvents = true };
             process.Exited += OnProcessExited;
             if (!process.Start())
@@ -512,6 +517,15 @@ public sealed class GoatifyEngineService : IDisposable
 
         if (!_disposed)
         {
+            if (_logRejected)
+            {
+                // The engine signed in after the startup check, then Spotify rejected it.
+                DeleteCache();
+                AuthRejected = true;
+                Fail("Spotify rejected the player sign-in. Disconnect, then connect your Spotify account again in Settings.", "Engine error");
+                Log.Warn($"Goatify engine sign-in was rejected after startup (code {code}).");
+                return;
+            }
             LastError = $"The Goatify engine stopped unexpectedly (code {code}).";
             SetStatus("Engine stopped", LastError);
             Log.Warn($"Goatify engine exited unexpectedly with code {code}.");
@@ -598,6 +612,7 @@ public sealed class GoatifyEngineService : IDisposable
 
                 if (IsRejectedLine(safe))
                 {
+                    _logRejected = true;
                     Log.Warn($"Goatify engine sign-in was rejected: {safe}");
                     signal?.TrySetResult(new EngineSignal(false, -1, true, safe));
                 }

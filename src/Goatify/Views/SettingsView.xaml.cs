@@ -8,6 +8,7 @@ namespace Goatify.Views;
 public partial class SettingsView : UserControl
 {
     private readonly SettingsViewModel? _viewModel;
+    private bool _loading;
 
     public SettingsView()
     {
@@ -20,12 +21,30 @@ public partial class SettingsView : UserControl
             DataContext = _viewModel;
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
+            IsVisibleChanged += OnIsVisibleChanged;
         }
     }
 
-    private async void OnLoaded(object sender, RoutedEventArgs e)
+    // Pages are kept alive but collapsed when hidden, so Unloaded may never fire for them.
+    private async void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (_viewModel == null) return;
+        if (IsVisible)
+        {
+            await LoadAsync();
+        }
+        else
+        {
+            _viewModel.OnViewUnloaded();
+        }
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e) => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (_viewModel == null || _loading) return;
+        _loading = true;
         try
         {
             await _viewModel.OnViewLoadedAsync();
@@ -33,6 +52,10 @@ public partial class SettingsView : UserControl
         catch (Exception ex)
         {
             Log.Warn("Settings view failed to load", ex);
+        }
+        finally
+        {
+            _loading = false;
         }
     }
 

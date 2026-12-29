@@ -130,15 +130,6 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="5,0,5,0"/>
         </Style>
-
-        <Style x:Key="StepNumberStyle" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="{StaticResource TextFont}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="Transparent">
@@ -1076,20 +1067,6 @@
                                           IsChecked="{Binding AudioNormalization, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                             </Grid>
 
-                            <Grid Margin="0,0,0,16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Margin="0,0,24,0">
-                                    <TextBlock Text="Keep the engine ready in the tray" Style="{StaticResource H3TextStyle}" FontSize="14"/>
-                                    <TextBlock Text="Leaves the audio engine running when the window is closed so playback restarts instantly." Style="{StaticResource BodySecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                </StackPanel>
-                                <CheckBox Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
-                                          Style="{StaticResource SwitchCheckBoxStyle}"
-                                          IsChecked="{Binding KeepEngineRunning, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                            </Grid>
-
                             <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,0,0,16"/>
 
                             <Grid>
@@ -1102,7 +1079,7 @@
                                     <TextBlock Text="Name shown in Spotify Connect." Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
-                                    <TextBox Style="{StaticResource InputTextBoxStyle}" Width="260" HorizontalAlignment="Left" MaxLength="32"
+                                    <TextBox Style="{StaticResource InputTextBoxStyle}" Width="260" HorizontalAlignment="Left" MaxLength="40"
                                              Text="{Binding EngineDeviceName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                                     <TextBlock Text="Other devices see this name when Goatify is playing. Changes apply the next time the engine starts."
                                                Style="{StaticResource CaptionTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap"/>

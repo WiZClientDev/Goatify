@@ -48,7 +48,6 @@ public sealed class AppSettings
     public int AudioQualityKbps { get; set; } = 160;             // 96 | 160 | 320
     public bool AudioNormalization { get; set; } = true;
     public string EngineDeviceName { get; set; } = DefaultDeviceName();
-    public bool KeepEngineRunning { get; set; } = true;
 
     // Behaviour
     public bool LaunchAtStartup { get; set; }

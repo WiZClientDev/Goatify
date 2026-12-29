@@ -195,12 +195,10 @@ public partial class MainWindow : Window
 
             // ----- Player layouts: floating capsule / glass islands / docked bar -----
             var chrome = app.TryFindResource("GlassChromeBrush") as Brush;
-            var card = app.TryFindResource("GlassCardBrush") as Brush;
             var deep = app.TryFindResource("GlassDeepBrush") as Brush;
             var edge = app.TryFindResource("SpecularEdgeBrush") as Brush;
             var border = app.TryFindResource("BorderBrush") as Brush;
             var paneCorner = app.TryFindResource("CornerPane") is CornerRadius pc ? pc : new CornerRadius(24);
-            var controlCorner = app.TryFindResource("CornerControl") is CornerRadius cc ? cc : new CornerRadius(10);
             var layout = (theme.PlayerLayout ?? "floating").ToLowerInvariant();
 
             if (layout == "islands")

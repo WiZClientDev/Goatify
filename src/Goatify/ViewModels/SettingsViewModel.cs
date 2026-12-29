@@ -276,16 +276,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The code in a readable shape, for example "ABCD-EFGH" when it is long enough.</summary>
-    public string PairingCodeDisplay
-    {
-        get
-        {
-            var code = (_pairingCode ?? "").Trim();
-            if (code.Length >= 6 && !code.Contains('-')) return code[..(code.Length / 2)] + "-" + code[(code.Length / 2)..];
-            return code;
-        }
-    }
+    /// <summary>The pairing code exactly as Spotify shows it, for example "T7TJ8F".</summary>
+    public string PairingCodeDisplay => (_pairingCode ?? "").Trim();
 
     public string PairingUrl => _pairingUrl;
 
@@ -988,19 +980,14 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         set { if (_settings.Settings.AudioNormalization != value) _settings.Update(s => s.AudioNormalization = value); }
     }
 
-    public bool KeepEngineRunning
-    {
-        get => _settings.Settings.KeepEngineRunning;
-        set { if (_settings.Settings.KeepEngineRunning != value) _settings.Update(s => s.KeepEngineRunning = value); }
-    }
-
     public string EngineDeviceName
     {
         get => _settings.Settings.EngineDeviceName;
         set
         {
             var v = (value ?? "").Trim();
-            if (v.Length == 0 || v.Length > 32) return;
+            if (v.Length == 0) return;
+            if (v.Length > 40) v = v[..40];
             if (string.Equals(_settings.Settings.EngineDeviceName, v, StringComparison.Ordinal)) return;
             _settings.Update(s => s.EngineDeviceName = v);
         }

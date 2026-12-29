@@ -60,7 +60,7 @@ Built with C# / WPF on .NET 10, with the open-source **librespot** engine (Rust)
 ## Connect your Spotify account
 
 1. In Goatify, select **Connect with Spotify** (Home, Library, or Settings → Spotify account).
-2. Goatify shows a short code such as `ABCD-EFGH` and opens <https://spotify.com/pair>. If the page did not open, select **Open spotify.com/pair**.
+2. Goatify shows a short code such as `T7TJ8F` and opens <https://spotify.com/pair>. If the page did not open, select **Open spotify.com/pair**.
 3. Enter the code on the Spotify page and approve Goatify.
 4. Goatify notices the approval on its own, starts its audio engine, and sets the engine as the playback device.
 
@@ -101,7 +101,7 @@ Open **Settings → Appearance → Make it yours**. Pick a style pack as a start
 
 - The first window opens with only the Home page. Search, Library, and Settings are built the first time you open them.
 - Desktop widgets start after the main window is shown.
-- Liked Songs and playlist tracks load page by page: the first 50 (or 100) songs appear at once and the rest fill in without blocking the UI. Play requests start at the song you pick, so every list length works.
+- Liked Songs and playlist tracks load page by page: the first 50 (or 100) songs appear at once and the rest fill in without blocking the UI. Play requests start at the song you pick. When a 100-song window ends, Goatify continues with the next songs of the same list. **Play Liked Songs** waits until all liked songs have loaded. Playlists play in full through their Spotify context.
 - Long track lists use virtualized rows: only visible songs are created.
 - If the audio engine fails to start, Goatify retries with a growing delay (10 s up to 180 s) instead of restarting it in a tight loop.
 - The release build ships as an uncompressed single-file exe. It is larger on disk than a compressed one, but it starts faster and uses about 135 MB less working memory.
@@ -176,7 +176,7 @@ The Spotify desktop app is not used or required in any of these steps.
 
 ## Limitations
 
-- Live pairing approval and audio streaming were not exercised during development because they need a real Spotify Premium account. The pairing code request, token refresh path, engine lifecycle, PCM output path, and UI paths were tested separately (PCM output with a test tone; UI with demo mode and a real empty-account start).
+- Live pairing approval and audio streaming were not exercised during development because they need a real Spotify Premium account. The pairing code request, the unauthenticated start, and the UI paths in demo mode were tested on Windows 11. The token refresh path, the engine playback lifecycle (including joining the next 100 songs of long lists), and audio output were not verified end to end with a Premium account.
 - Spotify streams use the embedded librespot engine. Goatify does not download, cache, or decrypt Spotify tracks itself; librespot handles Spotify's protocol.
 - There are no lyrics and no queue editor. Playback follows the track list you started, with shuffle and repeat.
 - The Windows taskbar media controls (SMTC) remain a passive fallback when Goatify is not signed in; the Goatify window itself and the desktop widgets are the primary controls.

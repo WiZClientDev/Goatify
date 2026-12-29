@@ -48,6 +48,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _isSavedTracksLoading;
     private int _savedTracksTotal;
     private int _playlistLoadVersion;
+    private Task _savedTracksLoadingTask = Task.CompletedTask;
 
     private string _searchQuery = "";
     private SearchResults _searchResults = new();
@@ -816,6 +817,8 @@ public sealed class MainViewModel : ObservableObject
     private async Task LoadAccountDataAsync()
     {
         var version = Interlocked.Increment(ref _loadVersion);
+        // A new load supersedes older background paging; that paging will not clear this flag.
+        IsSavedTracksLoading = false;
         IsHomeLoading = true;
         IsLibraryLoading = true;
         HomeError = "";
@@ -854,7 +857,7 @@ public sealed class MainViewModel : ObservableObject
             HomeError = firstError == null ? "" : firstError + " Pull refresh to try again.";
 
             // Pages after the first load in the background: big libraries show up fast and complete.
-            _ = LoadRemainingSavedTracksAsync(version, firstSaved);
+            _savedTracksLoadingTask = LoadRemainingSavedTracksAsync(version, firstSaved);
             _ = LoadRemainingPlaylistsAsync(version, firstPlaylists);
         }
         catch (Exception ex)
@@ -992,6 +995,7 @@ public sealed class MainViewModel : ObservableObject
         Interlocked.Increment(ref _loadVersion);
         _playlistLoadVersion++;
         _savedTracksTotal = 0;
+        _savedTracksLoadingTask = Task.CompletedTask;
         IsSavedTracksLoading = false;
         IsHomeLoading = false;
         IsLibraryLoading = false;
@@ -1080,14 +1084,26 @@ public sealed class MainViewModel : ObservableObject
         await _services.Playback.SetVolumeAsync(percent);
     }
 
+    private async Task EnsureSavedTracksLoadedAsync()
+    {
+        var pending = _savedTracksLoadingTask;
+        if (pending is { IsCompleted: false })
+        {
+            ShowToast("Loading the rest of your Liked Songs…");
+            try { await pending; } catch { /* Handled while loading. */ }
+        }
+    }
+
     private async Task PlayLikedAsync()
     {
+        await EnsureSavedTracksLoadedAsync();
         if (SavedTracks.Count == 0) return;
         await _services.Playback.PlayTrackListAsync(SavedTracks, 0);
     }
 
     private async Task ShuffleLikedAsync()
     {
+        await EnsureSavedTracksLoadedAsync();
         if (SavedTracks.Count == 0) return;
         var shuffled = SavedTracks.OrderBy(_ => Random.Shared.Next()).ToList();
         await _services.Playback.PlayTrackListAsync(shuffled, 0);

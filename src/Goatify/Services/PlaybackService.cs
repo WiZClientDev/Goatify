@@ -44,6 +44,12 @@ public sealed class PlaybackService : IDisposable
     private DateTime _nextEngineRetryUtc = DateTime.MinValue;
     private TimeSpan _engineRetryDelay = TimeSpan.FromSeconds(10);
 
+    // Songs left after the current 100-URI play window (long lists such as Liked Songs).
+    private readonly object _windowGate = new();
+    private List<string> _windowRemaining = new();
+    private string _windowLastUri = "";
+    private bool _windowAdvancing;
+
     // Demo mode state
     private NowPlaying _demoState = new();
     private int _demoIndex;
@@ -141,9 +147,11 @@ public sealed class PlaybackService : IDisposable
             }
 
             var id = await _engine.EnsureDeviceAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
-            if (id == null && rotateOnTimeout && _engine.IsRunning)
+            if (id == null && rotateOnTimeout && !_engine.AuthRejected &&
+                (_engine.IsRunning || _engine.HasCachedCredentials))
             {
-                // The engine is up but its Connect device did not appear. Restart once with fresh credentials.
+                // The engine is up without a Connect device, or it exited after startup with stale
+                // cached credentials. Restart once with a fresh token.
                 var restarted = await _engine.RestartWithFreshTokenAsync(ct).ConfigureAwait(false);
                 if (restarted)
                 {
@@ -316,7 +324,9 @@ public sealed class PlaybackService : IDisposable
                         if (now.AlbumArt == null && !string.IsNullOrWhiteSpace(now.AlbumArtUrl))
                             now.AlbumArt = await _artwork.GetAsync(now.AlbumArtUrl, 512, _cts.Token).ConfigureAwait(false);
                         await PopulateSavedAsync(now).ConfigureAwait(false);
+                        var advance = TryBeginWindowAdvance(now);
                         ApplyOnUi(now, "spotify");
+                        if (advance) _ = AdvanceWindowAsync();
                         return;
                     }
 
@@ -484,6 +494,7 @@ public sealed class PlaybackService : IDisposable
             lock (_savedGate) _savedCache.Clear();
             _useExternalDevice = false;
             _externalDeviceId = null;
+            ClearWindowContinuation();
 
             if (_auth.IsAuthenticated)
             {
@@ -654,6 +665,10 @@ public sealed class PlaybackService : IDisposable
         if (!_auth.IsAuthenticated && _desktop.IsAvailable && _desktop.State.HasSession)
         {
             return DesktopTransportAsync(() => _desktop.NextAsync(), "Could not skip to the next track.");
+        }
+        if (TryBeginWindowAdvance(_current, fromSkip: true))
+        {
+            return AdvanceWindowAsync();
         }
         return RunTransportAsync(() => _api.NextAsync(ct: _cts.Token), "Could not skip to the next track.",
             "Connect your Spotify account in Settings to skip songs in Goatify.");
@@ -1004,23 +1019,106 @@ public sealed class PlaybackService : IDisposable
                     (!string.IsNullOrEmpty(selected.Id) && t.Id == selected.Id && t.Uri == selected.Uri));
         if (offset < 0) offset = 0;
 
-        // One play request takes at most 100 URIs. Start the window at the chosen song so
-        // every list length works (large Liked Songs collections included).
+        // One play request takes at most 100 URIs. Start the window at the chosen song and keep
+        // the rest of the list; AdvanceWindowAsync starts the next 100 songs when this window ends.
         var uris = playable.Skip(offset).Take(100).Select(t => t.Uri).ToList();
 
         await StartOnEngineAsync(
             id => _api.PlayAsync(uris: uris, offset: 0, deviceId: id, ct: _cts.Token),
             "Could not play that track.");
+
+        if (!_auth.IsAuthenticated || uris.Count == 0)
+        {
+            ClearWindowContinuation();
+            return;
+        }
+        lock (_windowGate)
+        {
+            _windowRemaining = playable.Skip(offset + uris.Count).Select(t => t.Uri).ToList();
+            _windowLastUri = uris[^1];
+            _windowAdvancing = false;
+        }
     }
 
     /// <summary>Starts a Spotify context such as a playlist, album or artist.</summary>
     public async Task PlayContextAsync(string contextUri, int offset = 0)
     {
         if (string.IsNullOrWhiteSpace(contextUri) || _demoMode) return;
+        ClearWindowContinuation();
 
         await StartOnEngineAsync(
             id => _api.PlayAsync(contextUri: contextUri, offset: offset > 0 ? offset : null, deviceId: id, ct: _cts.Token),
             "Could not start playback.");
+    }
+
+    private bool TryBeginWindowAdvance(NowPlaying now, bool fromSkip = false)
+    {
+        lock (_windowGate)
+        {
+            if (_windowAdvancing || _windowRemaining.Count == 0 || string.IsNullOrEmpty(_windowLastUri)) return false;
+            if (!now.HasTrack || !string.Equals(now.TrackUri, _windowLastUri, StringComparison.Ordinal)) return false;
+            if (!fromSkip)
+            {
+                if (!now.IsPlaying || now.Repeat == RepeatMode.Track || now.DurationMs <= 0) return false;
+                if (now.ProgressMs < now.DurationMs - 4500) return false;
+            }
+            _windowAdvancing = true;
+            return true;
+        }
+    }
+
+    private void ClearWindowContinuation()
+    {
+        lock (_windowGate)
+        {
+            _windowRemaining = new List<string>();
+            _windowLastUri = "";
+            _windowAdvancing = false;
+        }
+    }
+
+    /// <summary>Plays the next 100 songs of a long list when the current window is used up.</summary>
+    private async Task AdvanceWindowAsync()
+    {
+        List<string> next;
+        lock (_windowGate)
+        {
+            next = _windowRemaining.Take(100).ToList();
+            if (next.Count == 0)
+            {
+                _windowAdvancing = false;
+                return;
+            }
+        }
+
+        try
+        {
+            var id = await EnsureEngineForPlaybackAsync(true, _cts.Token).ConfigureAwait(false);
+            if (id == null)
+            {
+                ClearWindowContinuation();
+                return;
+            }
+            await _api.PlayAsync(uris: next, offset: 0, deviceId: id, ct: _cts.Token).ConfigureAwait(false);
+            lock (_windowGate)
+            {
+                _windowRemaining = _windowRemaining.Skip(next.Count).ToList();
+                _windowLastUri = next[^1];
+                _windowAdvancing = false;
+            }
+            _useExternalDevice = false;
+            _externalDeviceId = null;
+            ScheduleRefresh(450);
+        }
+        catch (OperationCanceledException)
+        {
+            lock (_windowGate) _windowAdvancing = false;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Could not continue with the next songs of the list", ex);
+            ClearWindowContinuation();
+        }
     }
 
     private void ReportCommandError(Exception ex, string fallback)
