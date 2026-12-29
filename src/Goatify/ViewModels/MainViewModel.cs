@@ -62,6 +62,8 @@ public sealed class MainViewModel : ObservableObject
 
     private string _toastMessage = "";
     private bool _hasToast;
+    private bool _soloistNoticeDismissed;
+    private bool _lastAudioKeysRefused;
 
     public MainViewModel(AppServices services)
     {
@@ -79,6 +81,7 @@ public sealed class MainViewModel : ObservableObject
         };
 
         NavigateCommand = new RelayCommand<string>(p => NavigateTo(p ?? PageHome));
+        DismissSoloistNoticeCommand = new RelayCommand(DismissSoloistNotice);
         ConnectSpotifyCommand = new RelayCommand(() => NavigateTo(PageSettings));
         RefreshCommand = new AsyncRelayCommand(RefreshCurrentAsync);
 
@@ -795,6 +798,8 @@ public sealed class MainViewModel : ObservableObject
         _services.Auth.AuthStateChanged += OnAuthStateChanged;
         _services.Playback.UserMessage += OnPlaybackUserMessage;
         _services.Settings.Changed += OnSettingsChanged;
+        _services.Engine.StatusChanged += OnEngineStatusChanged;
+        _lastAudioKeysRefused = _services.Engine.AudioKeysRefused;
 
         if (IsDemoMode)
         {
@@ -1329,6 +1334,38 @@ public sealed class MainViewModel : ObservableObject
         RunOnUi(() => ShowToast(message));
     }
 
+    // ------------------------------------------------------------------
+    // Spotify Soloist notice
+    // ------------------------------------------------------------------
+
+    /// <summary>True when Spotify refuses the built-in player's audio key and Soloist is not set up yet.</summary>
+    public bool ShowSoloistNotice => !IsDemoMode && !_soloistNoticeDismissed && _services.Engine.AudioKeysRefused && !_services.Soloist.IsReady;
+
+    private void OnEngineStatusChanged(object? sender, EventArgs e)
+    {
+        var refused = _services.Engine.AudioKeysRefused;
+        RunOnUi(() =>
+        {
+            if (!refused)
+            {
+                _lastAudioKeysRefused = false;
+            }
+            else if (!_lastAudioKeysRefused)
+            {
+                // A new refusal brings the notice back even if it was dismissed before.
+                _lastAudioKeysRefused = true;
+                _soloistNoticeDismissed = false;
+            }
+            OnPropertyChanged(nameof(ShowSoloistNotice));
+        });
+    }
+
+    private void DismissSoloistNotice()
+    {
+        _soloistNoticeDismissed = true;
+        OnPropertyChanged(nameof(ShowSoloistNotice));
+    }
+
     private void OnSettingsChanged(object? sender, EventArgs e)
     {
         RunOnUi(() => OnPropertyChanged(nameof(ShowEffects)));
@@ -1375,6 +1412,7 @@ public sealed class MainViewModel : ObservableObject
     // ---------------------------------------------------------------------
 
     public ICommand NavigateCommand { get; }
+    public ICommand DismissSoloistNoticeCommand { get; }
     public ICommand ConnectSpotifyCommand { get; }
     public ICommand RefreshCommand { get; }
     public ICommand PlayPauseCommand { get; }

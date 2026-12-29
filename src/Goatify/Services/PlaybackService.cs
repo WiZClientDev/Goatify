@@ -679,9 +679,9 @@ public sealed class PlaybackService : IDisposable
         }
 
         var wasPlaying = _player.IsPlaying;
-        _player.UpdatePlaying(!wasPlaying);
         try
         {
+            _player.UpdatePlaying(!wasPlaying);
             if (wasPlaying)
             {
                 await _api.PauseAsync(ct: _cts.Token).ConfigureAwait(false);

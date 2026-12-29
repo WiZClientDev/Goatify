@@ -97,6 +97,12 @@ public partial class AlbumCardWidgetView : UserControl, IWidgetView
 
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            Dispatcher.BeginInvoke(new Action(() => OnPlayerPropertyChanged(sender, e)));
+            return;
+        }
         if (e.PropertyName is null or "" or nameof(PlayerState.HasTrack) or nameof(PlayerState.DurationMs))
         {
             UpdateProgressVisibility();

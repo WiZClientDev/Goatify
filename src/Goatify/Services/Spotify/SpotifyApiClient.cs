@@ -632,6 +632,14 @@ public sealed class SpotifyApiClient
                 if (response.IsSuccessStatusCode)
                 {
                     if (string.IsNullOrWhiteSpace(text)) return null;
+                    // Player commands (pause, seek, next, play, ...) can answer 200 with a short
+                    // plain-text receipt instead of 204 with an empty body. Only parse real JSON
+                    // bodies; a non-JSON success body simply means "done, no data".
+                    var first = text.AsSpan().TrimStart("\uFEFF \t\r\n");
+                    if (first.Length == 0 || (first[0] != '{' && first[0] != '['))
+                    {
+                        return null;
+                    }
                     try
                     {
                         return JsonDocument.Parse(text);

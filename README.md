@@ -71,12 +71,12 @@ Goatify uses two free Spotify logins once. After setup it needs neither the Spot
 
 **Step 2 — In-app player: Spotify Soloist (recommended) or pairing code**
 
-Spotify now refuses audio keys for librespot on many accounts: the engine connects, but every song fails with `error audio key 0 1` and is skipped. Goatify tells you when this happens. Spotify Soloist uses Spotify's own player engine, so it plays on those accounts.
+Spotify now refuses audio keys for librespot on many accounts: the engine connects, but every song fails with `error audio key 0 1` and is skipped. Goatify tells you when this happens: the main window shows a banner with **Open player settings**, and Settings shows the IN-APP PLAYER card (also after you sign in). Spotify Soloist uses Spotify's own player engine, so it plays on those accounts.
 
 *Spotify Soloist:*
 
 1. Open <https://developer.spotify.com/dashboard/soloist> (or select **Open Spotify Soloist key page** in Goatify), create a key, and copy it.
-2. Paste the key into step 2 in Goatify and select **Save key and use Spotify Soloist**. Goatify stores the key encrypted for your Windows user, downloads the current Soloist build from Spotify's CDN (`soloist-builds.spotifycdn.com`), and starts it.
+2. In Goatify, open **Settings → Spotify account → IN-APP PLAYER · SPOTIFY SOLOIST**, paste the key and select **Save key and use Spotify Soloist**. Goatify stores the key encrypted for your Windows user, downloads the current Soloist build from Spotify's CDN (`soloist-builds.spotifycdn.com`), and starts it.
 3. First time only: open the Spotify app on your phone or PC (same network, same account), pick the `Goatify – <your PC name>` device from the device list, and start a song once. After that the device is paired, every Spotify app lists it, and you can keep the Spotify app closed.
 
 *Built-in librespot player (pairing code, fallback):*

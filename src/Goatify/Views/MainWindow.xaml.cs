@@ -506,6 +506,13 @@ public partial class MainWindow : Window
 
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // Player state can change on background threads (refresh loop, tray, hotkeys).
+        if (!Dispatcher.CheckAccess())
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            Dispatcher.BeginInvoke(new Action(() => OnPlayerPropertyChanged(sender, e)));
+            return;
+        }
         // A window hidden in the tray does not need slider updates.
         if (!IsVisible) return;
         if (e.PropertyName is null or "" or nameof(Services.PlayerState.PositionMs) or nameof(Services.PlayerState.Progress) or nameof(Services.PlayerState.DurationMs))
