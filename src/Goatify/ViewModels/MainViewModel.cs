@@ -891,6 +891,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 var page = await _services.Spotify.GetSavedTracksPageAsync(next, 50);
                 if (version != _loadVersion) return;
+                var totalBefore = _savedTracksTotal;
                 if (page.Total > 0) _savedTracksTotal = page.Total;
 
                 // Append in place so the virtualized list keeps its scroll position while it grows.
@@ -904,7 +905,7 @@ public sealed class MainViewModel : ObservableObject
                         added++;
                     }
                 }
-                if (added > 0) OnPropertyChanged(nameof(SavedTracksCountText));
+                if (added > 0 || _savedTracksTotal != totalBefore) OnPropertyChanged(nameof(SavedTracksCountText));
 
                 if (page.Items.Count == 0) break;
                 next = page.HasMore && page.NextOffset > next ? page.NextOffset : -1;
@@ -944,7 +945,10 @@ public sealed class MainViewModel : ObservableObject
                         added++;
                     }
                 }
-                if (added > 0 && _homePlaylists.Count < 12) HomePlaylists = _playlists.Take(12).ToList();
+                if (added > 0 && _homePlaylists.Count < 12 && _playlists.Count > _homePlaylists.Count)
+                {
+                    HomePlaylists = _playlists.Take(12).ToList();
+                }
                 if (page.Items.Count == 0) break;
                 next = page.HasMore && page.NextOffset > next ? page.NextOffset : -1;
             }

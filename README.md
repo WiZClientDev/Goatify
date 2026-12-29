@@ -101,11 +101,11 @@ Open **Settings → Appearance → Make it yours**. Pick a style pack as a start
 
 - The first window opens with only the Home page. Search, Library, and Settings are built the first time you open them; leaving Settings releases it again, so hidden pages do not stay in memory.
 - A tray start (`--minimized`) does not build the main window until you open it. On a test machine a tray start used about 135 MB working set (about 57 MB private memory), and a normal start with the window open at idle used about 161 MB working set (about 99 MB private memory).
-- Desktop widgets start after the main window is shown. A widget draws only while it is visible, builds only the layers of its current wheel style, and caches its shapes and labels until they change.
+- Desktop widgets start after the main window is shown. The control wheel skips updates while it is hidden, builds only the layers of its current wheel style, and rebuilds its arc shapes only when a value changes by more than a tenth of a degree.
 - Cover art in memory is capped at 48 covers or 24 MB, and covers are decoded at the size they are shown.
 - Liked Songs and playlist tracks load page by page: the first 50 (or 100) songs appear at once and the rest fill in without blocking the UI. New songs are added to the same list, so it keeps your scroll position. Play requests start at the song you pick. When a 100-song window ends, Goatify continues with the next songs of the same list. **Play Liked Songs** waits until all liked songs have loaded. Playlists play in full through their Spotify context.
 - Long track lists use virtualized rows: only visible songs are created.
-- The desktop media-control fallback is only created when no Spotify account is connected; the audio engine handles media controls itself when connected.
+- Without a connected Spotify account, Goatify can control the Spotify desktop app through Windows media controls. When an account is connected, Goatify uses its own engine and the Spotify Web API instead and does not load the desktop app bridge, which saves memory.
 - If the audio engine fails to start, Goatify retries with a growing delay (10 s up to 180 s) instead of restarting it in a tight loop.
 - The release build ships as an uncompressed single-file exe. It is larger on disk than a compressed one, but it starts faster and uses about 135 MB less working memory.
 

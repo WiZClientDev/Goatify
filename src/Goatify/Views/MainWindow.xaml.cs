@@ -116,23 +116,24 @@ public partial class MainWindow : Window
     {
         var key = string.IsNullOrWhiteSpace(page) ? "Home" : page;
 
+        // Only Home stays alive. Drop every other page as soon as it is no longer shown so its
+        // visual tree and view model (Settings is large) do not stay in memory for the session.
+        foreach (var pair in _pages.ToList())
+        {
+            if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(pair.Key, "Home", StringComparison.OrdinalIgnoreCase)) continue;
+            pair.Value.Visibility = Visibility.Collapsed;
+            PageHost.Children.Remove(pair.Value);
+            _pages.Remove(pair.Key);
+            if (pair.Value is IDisposable disposable)
+            {
+                try { disposable.Dispose(); }
+                catch (Exception ex) { Log.Warn($"Disposing the {pair.Key} page failed", ex); }
+            }
+        }
+
         if (!_pages.ContainsKey(key))
         {
-            // Only Home stays alive. Drop other pages when leaving so their visual trees and
-            // view models (Settings is large) do not stay in memory for the whole session.
-            foreach (var pair in _pages.ToList())
-            {
-                pair.Value.Visibility = Visibility.Collapsed;
-                if (string.Equals(pair.Key, "Home", StringComparison.OrdinalIgnoreCase)) continue;
-                PageHost.Children.Remove(pair.Value);
-                _pages.Remove(pair.Key);
-                if (pair.Value is IDisposable disposable)
-                {
-                    try { disposable.Dispose(); }
-                    catch (Exception ex) { Log.Warn($"Disposing the {pair.Key} page failed", ex); }
-                }
-            }
-
             FrameworkElement view;
             try
             {

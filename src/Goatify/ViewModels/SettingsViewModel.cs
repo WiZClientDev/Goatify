@@ -353,6 +353,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             Log.Warn("Settings initialization failed", ex);
         }
+        if (_disposed) return;
         StartMemoryMonitor();
     }
 
@@ -372,6 +373,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         if (_disposed) return;
 
         await RefreshConnectionStateAsync();
+        if (_disposed) return;
 
         // Returning to Settings while a code is still waiting shows it again.
         var pairing = _services.Auth.Pairing;
@@ -1033,6 +1035,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     public void StartMemoryMonitor()
     {
+        if (_disposed) return;
         UpdateMemoryUsage();
         if (!_memoryTimer.IsEnabled) _memoryTimer.Start();
     }
