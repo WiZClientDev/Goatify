@@ -6,14 +6,14 @@ Goatify is a standalone Windows desktop music player for Spotify. You connect yo
 
 Built with C# / WPF on .NET 10, with the open-source **librespot** engine (Rust) bundled for streaming.
 
-> **Status:** the app, UI, style packs, desktop widgets, and embedded engine integration are implemented and build cleanly. Demo mode, the redesigned UI, the Spotify pairing code request, and the engine error handling were tested on Windows 11. Completing a live pairing approval and streaming audio needs your own Spotify Premium account and could not be tested here.
+> **Status:** the app, UI, style packs, desktop widgets, and embedded engine integration are implemented and build cleanly. Demo mode, the redesigned UI, the Spotify device pairing request, the browser login loopback helper, and the engine error handling were tested on Windows 11. Completing a live browser login approval and streaming audio needs your own Spotify Premium account and could not be tested here.
 
 ---
 
 ## Features
 
 - **Standalone playback** — no Spotify desktop app needed. Goatify starts a bundled librespot engine, which appears in Spotify Connect as `Goatify – <your PC name>` and streams audio straight into Goatify's own player.
-- **Simple Spotify sign-in** — no Developer app and no Client ID. Goatify shows a short code; enter it at <https://spotify.com/pair> and approve. Your session is stored encrypted with Windows DPAPI. The engine access token is passed through an environment variable, never written to logs or command lines.
+- **Spotify sign-in in two short steps** — link the built-in player with a short code at <https://spotify.com/pair>, and log in to your library once in the browser with your own free Spotify app Client ID. After that, Goatify reads all your playlists and Liked Songs and streams with its own engine — the Spotify desktop app can stay closed. Tokens are stored encrypted with Windows DPAPI and never written to logs or command lines.
 - **Demo mode** — try every feature without an account: run `Goatify.exe --demo`.
 - **Home** — now playing or pick-up hero with large cover art, recently played, top picks, and your playlists.
 - **Search** — find tracks and play them inside Goatify.
@@ -42,8 +42,9 @@ Built with C# / WPF on .NET 10, with the open-source **librespot** engine (Rust)
 ## Requirements
 
 - Windows 10 (19041+) or Windows 11, x64.
-- A Spotify account with an active **Spotify Premium** subscription for playback. Free accounts may connect but cannot stream through librespot.
-- An internet connection. No Spotify Developer account is needed.
+- A Spotify account with an active **Spotify Premium** subscription. Spotify requires Premium for both streaming through librespot and creating a free personal developer app.
+- A free Spotify developer app for the library login (one minute to create; Goatify explains the steps).
+- An internet connection.
 
 ## Quick start (release build)
 
@@ -55,21 +56,31 @@ Built with C# / WPF on .NET 10, with the open-source **librespot** engine (Rust)
    ```
 
 2. Start `Goatify.exe`. To explore without an account, run `Goatify.exe --demo`.
-3. To use your own music, select **Connect with Spotify**. Goatify shows a pairing code and opens <https://spotify.com/pair> in your browser. Enter the code there and approve Goatify. Close or remove the Spotify desktop app if you no longer need it.
+3. To use your own music, open **Settings → Spotify account** and follow the two setup steps below. Close or remove the Spotify desktop app if you no longer need it.
 
 ## Connect your Spotify account
 
-1. In Goatify, select **Connect with Spotify** (Home, Library, or Settings → Spotify account).
-2. Goatify shows a short code such as `T7TJ8F` and opens <https://spotify.com/pair>. If the page did not open, select **Open spotify.com/pair**.
-3. Enter the code on the Spotify page and approve Goatify.
-4. Goatify notices the approval on its own, starts its audio engine, and sets the engine as the playback device.
+Goatify uses two free Spotify logins once. After setup it needs neither the Spotify desktop app nor any other app running.
+
+**Step 1 — Your library (browser login)**
+
+1. Open the Spotify developer dashboard (<https://developer.spotify.com/dashboard>) and create an app. Any name works. Open the app's settings and add this Redirect URI exactly: `http://127.0.0.1:8989/login`.
+2. In Goatify, open **Settings → Spotify account**, paste the app's **Client ID** into step 1, and select **Log in with browser**. Your browser opens the Spotify login page; approve Goatify there. The tab shows "Goatify is connected" when it is done.
+3. This login reads your profile, playlists, Liked Songs, and playback state, and sends play, pause, seek, and volume commands.
+
+**Step 2 — In-app player (pairing code)**
+
+1. Select **Link player**. Goatify shows a short code such as `T7TJ8F` and opens <https://spotify.com/pair>.
+2. Enter the code and approve Goatify. Goatify starts its audio engine and sets it as the playback device.
 
 Notes:
 
-- Goatify uses Spotify's device pairing sign-in. It never asks for your Spotify password and needs no Developer app or Client ID.
-- Spotify Premium is required for streaming. Browsing and library requests work with a free account.
-- **Cancel** stops waiting for approval. **Disconnect** stops the engine and deletes its cached credentials. It does not revoke access on Spotify's side — remove Goatify from your Spotify account's apps page if you want to revoke it completely.
-- If Spotify rejects the saved player login (for example after a password change), Goatify clears the engine cache and retries once. If that fails, select **Disconnect**, then **Connect with Spotify** again.
+- If you finish step 1 first, Goatify starts step 2 for you.
+- Goatify never asks for your Spotify password. The Client ID is not a secret and is saved in `settings.json`.
+- Spotify Premium is required for streaming.
+- **Cancel** stops waiting. **Disconnect** stops the engine, deletes its cached credentials, and deletes the saved login. To revoke access on Spotify's side, remove your app on your Spotify account's apps page.
+- Why two logins? Spotify blocks Web API calls from the desktop player identity, and it does not give the streaming permission to personal apps. Goatify uses the desktop identity for the player and your own free app for the library.
+- If Spotify rejects the saved player login (for example after a password change), Goatify clears the engine cache and retries once. If that fails, select **Disconnect**, then link the player again.
 
 ## Using the Control Wheel
 
@@ -103,7 +114,8 @@ Open **Settings → Appearance → Make it yours**. Pick a style pack as a start
 - A tray start (`--minimized`) does not build the main window until you open it. On a test machine a tray start used about 135 MB working set (about 57 MB private memory), and a normal start with the window open at idle used about 161 MB working set (about 99 MB private memory).
 - Desktop widgets start after the main window is shown. The control wheel skips updates while it is hidden, builds only the layers of its current wheel style, and rebuilds its arc shapes only when a value changes by more than a tenth of a degree.
 - Cover art in memory is capped at 48 covers or 24 MB, and covers are decoded at the size they are shown.
-- Liked Songs and playlist tracks load page by page: the first 50 (or 100) songs appear at once and the rest fill in without blocking the UI. New songs are added to the same list, so it keeps your scroll position. Play requests start at the song you pick. When a 100-song window ends, Goatify continues with the next songs of the same list. **Play Liked Songs** waits until all liked songs have loaded. Playlists play in full through their Spotify context.
+- Liked Songs, playlists, and playlist tracks load page by page until the end: the first page appears at once and the rest fills in without blocking the UI. New songs are added to the same list, so it keeps your scroll position. Pages load with a short pause, so personal Spotify apps stay inside their request limits. Play requests start at the song you pick. When a 100-song window ends, Goatify continues with the next songs of the same list. **Play Liked Songs** waits until all liked songs have loaded. Playlists play in full through their Spotify context.
+- Playback state refreshes every 3 seconds while a song plays (the progress bar moves on its own), so Goatify makes fewer Spotify requests. If Spotify says the app is rate-limited, Goatify pauses and backs off instead of retrying in a loop.
 - Long track lists use virtualized rows: only visible songs are created.
 - Without a connected Spotify account, Goatify can control the Spotify desktop app through Windows media controls. When an account is connected, Goatify uses its own engine and the Spotify Web API instead and does not load the desktop app bridge, which saves memory.
 - If the audio engine fails to start, Goatify retries with a growing delay (10 s up to 180 s) instead of restarting it in a tight loop.
@@ -155,7 +167,7 @@ src/Goatify/
   Services/
     PlaybackService.cs          Playback orchestration (engine, Web API, demo)
     Playback/                   GoatifyEngineService (librespot lifecycle), PcmAudioOutput (winmm)
-    Spotify/                    Device pairing sign-in, token storage, paged Web API client
+    Spotify/                    Device pairing + browser PKCE sign-in, token storage, paged Web API client
     Platform/                   Tray, hotkeys, SMTC, widget native helpers
     ThemeService.cs             5 style packs + live customization resources
   ViewModels/                   MainViewModel, SettingsViewModel
@@ -169,8 +181,8 @@ tools/                          Icon and screenshot helper scripts
 
 ## How playback works
 
-1. You pair Goatify with Spotify: Goatify requests a device code from Spotify's device authorization endpoint and shows it. After you approve the code at <https://spotify.com/pair>, Goatify receives access and refresh tokens. The session is stored with DPAPI.
-2. Goatify starts `Engine/librespot.exe` with `--backend pipe --format S16` and a short-lived access token in the `LIBRESPOT_ACCESS_TOKEN` environment variable. librespot turns that into reusable credentials stored in its own cache.
+1. Two logins are stored with DPAPI: the player link (desktop client ID, device pairing at spotify.com/pair) and the library grant (your own Spotify app Client ID, Authorization Code + PKCE in the browser with a loopback redirect at `http://127.0.0.1:8989/login`).
+2. Goatify starts `Engine/librespot.exe` with `--backend pipe --format S16` and a short-lived player access token in the `LIBRESPOT_ACCESS_TOKEN` environment variable. librespot turns that into reusable credentials stored in its own cache. Library reads and player commands use the library grant through the Spotify Web API.
 3. librespot registers as a Spotify Connect device named in Settings (default `Goatify – <your PC name>`) and writes raw PCM audio to stdout. Goatify plays it with the Windows `waveOut` API.
 4. Goatify finds that device through the Spotify Web API and sends play, pause, next, previous, seek, shuffle, repeat, and volume commands there. Track metadata, progress, and artwork come from the Web API.
 5. If Spotify rejects the cached player credentials, Goatify deletes the engine cache and retries once with a fresh token.
@@ -179,7 +191,8 @@ The Spotify desktop app is not used or required in any of these steps.
 
 ## Limitations
 
-- Live pairing approval and audio streaming were not exercised during development because they need a real Spotify Premium account. The pairing code request, the unauthenticated start, and the UI paths in demo mode were tested on Windows 11. The token refresh path, the engine playback lifecycle (including joining the next 100 songs of long lists), and audio output were not verified end to end with a Premium account.
+- Live browser login approval and audio streaming were not exercised during development because they need a real Spotify Premium account. The device pairing request, the browser login loopback helper, the unauthenticated start, and the UI paths in demo mode were tested on Windows 11. The token refresh path, the engine playback lifecycle (including joining the next 100 songs of long lists), and audio output were not verified end to end here.
+- Personal Spotify apps follow Spotify's limits: apps are for the owner's own use (Spotify allows adding a few other users in the developer dashboard), and Spotify's rules decide whether a playlist you only follow can list its songs. Goatify shows a short message when Spotify refuses a request.
 - Spotify streams use the embedded librespot engine. Goatify does not download, cache, or decrypt Spotify tracks itself; librespot handles Spotify's protocol.
 - There are no lyrics and no queue editor. Playback follows the track list you started, with shuffle and repeat.
 - The Windows taskbar media controls (SMTC) remain a passive fallback when Goatify is not signed in; the Goatify window itself and the desktop widgets are the primary controls.

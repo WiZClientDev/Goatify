@@ -45,6 +45,8 @@ public sealed class PlaybackService : IDisposable
     private string? _externalDeviceId;
     private DateTime _nextEngineRetryUtc = DateTime.MinValue;
     private TimeSpan _engineRetryDelay = TimeSpan.FromSeconds(10);
+    private DateTime _rateLimitedUntilUtc = DateTime.MinValue;
+    private bool _rateLimitLogged;
 
     // Songs left after the current 100-URI play window (long lists such as Liked Songs).
     private readonly object _windowGate = new();
@@ -150,12 +152,14 @@ public sealed class PlaybackService : IDisposable
     /// <summary>Starts the embedded engine if needed and returns its Connect device id, or null.</summary>
     private async Task<string?> StartEngineAfterLoginAsync(CancellationToken ct, bool rotateOnTimeout = true)
     {
-        if (_demoMode || _disposed || !_auth.IsAuthenticated) return null;
+        // The engine becomes visible in Spotify's device list through the Web API, so wait for
+        // the library login before starting it.
+        if (_demoMode || _disposed || !_auth.IsAuthenticated || !_auth.HasApiAccess) return null;
 
         await _engineOps.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_disposed || !_auth.IsAuthenticated) return null;
+            if (_disposed || !_auth.IsAuthenticated || !_auth.HasApiAccess) return null;
             if (_engine.IsRunning && _engine.DeviceId != null)
             {
                 ResetEngineBackoff();
@@ -173,6 +177,12 @@ public sealed class PlaybackService : IDisposable
             }
 
             var id = await _engine.EnsureDeviceAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            if (id == null && _engine.DeviceLookupFailed)
+            {
+                // Spotify's Web API is rate-limited or unreachable. Keep the engine running and retry later.
+                ScheduleEngineRetry();
+                return null;
+            }
             if (id == null && rotateOnTimeout && !_engine.AuthRejected &&
                 (_engine.IsRunning || _engine.HasCachedCredentials))
             {
@@ -209,6 +219,12 @@ public sealed class PlaybackService : IDisposable
         if (!_auth.IsAuthenticated)
         {
             if (notifyOnFailure) Notify("Connect your Spotify account in Settings to play songs inside Goatify.");
+            return null;
+        }
+
+        if (!_auth.HasApiAccess)
+        {
+            if (notifyOnFailure) Notify("Finish the Spotify library login in Settings so Goatify can start your player.");
             return null;
         }
 
@@ -342,9 +358,16 @@ public sealed class PlaybackService : IDisposable
 
             if (_auth.IsAuthenticated)
             {
+                if (!_auth.HasApiAccess)
+                {
+                    // The library login is still missing, so the Web API cannot be used yet.
+                    if (_current.HasTrack || _source != "none") ApplyOnUi(new NowPlaying(), "none");
+                    return;
+                }
                 try
                 {
                     var now = await _api.GetPlaybackAsync(_cts.Token).ConfigureAwait(false);
+                    _rateLimitLogged = false;
                     if (now is { HasTrack: true })
                     {
                         if (now.AlbumArt == null && !string.IsNullOrWhiteSpace(now.AlbumArtUrl))
@@ -368,6 +391,18 @@ public sealed class PlaybackService : IDisposable
                 {
                     if (_current.HasTrack || _source != "none") ApplyOnUi(new NowPlaying(), "none");
                     return;
+                }
+                catch (SpotifyApiException ex) when (ex.IsRateLimited)
+                {
+                    // Back off instead of flooding the log; Spotify tells us when to try again.
+                    var wait = Math.Clamp(ex.RetryAfterSeconds > 0 ? ex.RetryAfterSeconds : 30, 10, 300);
+                    _rateLimitedUntilUtc = DateTime.UtcNow.AddSeconds(wait);
+                    if (!_rateLimitLogged)
+                    {
+                        _rateLimitLogged = true;
+                        Log.Warn($"Spotify asked Goatify to slow down; pausing playback refresh for {wait} s.");
+                    }
+                    if (_current.HasTrack) return;
                 }
                 catch (Exception ex)
                 {
@@ -475,11 +510,14 @@ public sealed class PlaybackService : IDisposable
                 var delayMs = 8000;
                 if (_auth.IsAuthenticated)
                 {
+                    // Keep Web API calls light: personal Spotify apps have a small request budget.
+                    // The progress bar moves on its own timer, so a 3 s refresh still looks smooth.
                     var engineReady = _engine.IsRunning && _engine.DeviceId != null;
-                    if (engineReady && _source == "spotify" && _current.IsPlaying) delayMs = 1400;
-                    else if (engineReady && _source == "spotify" && _current.HasTrack) delayMs = 2600;
-                    else if (engineReady) delayMs = 5000;
-                    else if (_engine.IsRunning) delayMs = 2500;
+                    if (!_auth.HasApiAccess) delayMs = 8000;
+                    else if (engineReady && _source == "spotify" && _current.IsPlaying) delayMs = 3000;
+                    else if (engineReady && _source == "spotify" && _current.HasTrack) delayMs = 5000;
+                    else if (engineReady) delayMs = 8000;
+                    else if (_engine.IsRunning) delayMs = 3000;
                     else delayMs = 6000;
                 }
                 else if (_desktop.IsAvailable)
@@ -491,7 +529,7 @@ public sealed class PlaybackService : IDisposable
 
                 var needsEngine = !_engine.IsRunning || _engine.DeviceId == null;
                 // After a hard credential rejection, wait for the user to reconnect instead of retrying.
-                if (_auth.IsAuthenticated && needsEngine && !_engine.AuthRejected &&
+                if (_auth.IsAuthenticated && _auth.HasApiAccess && needsEngine && !_engine.AuthRejected &&
                     DateTime.UtcNow >= _nextEngineRetryUtc && _engineOps.CurrentCount > 0)
                 {
                     // Guard against overlapping starts; StartEngineAfterLoginAsync sets the real delay.
@@ -499,7 +537,10 @@ public sealed class PlaybackService : IDisposable
                     _ = StartEngineAfterLoginAsync(ct);
                 }
 
-                await RefreshAsync().ConfigureAwait(false);
+                if (DateTime.UtcNow >= _rateLimitedUntilUtc)
+                {
+                    await RefreshAsync().ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -520,6 +561,8 @@ public sealed class PlaybackService : IDisposable
             lock (_savedGate) _savedCache.Clear();
             _useExternalDevice = false;
             _externalDeviceId = null;
+            _rateLimitedUntilUtc = DateTime.MinValue;
+            _rateLimitLogged = false;
             ClearWindowContinuation();
 
             if (_auth.IsAuthenticated)

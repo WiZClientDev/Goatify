@@ -52,6 +52,9 @@ public sealed class GoatifyEngineService : IDisposable
     public string? LastError { get; private set; }
     public bool LastStartFailed { get; private set; }
 
+    /// <summary>True when the last device lookup could not reach Spotify (rate limit, quota or network).</summary>
+    public bool DeviceLookupFailed { get; private set; }
+
     /// <summary>True when Spotify explicitly rejected the engine's sign-in credentials.</summary>
     public bool AuthRejected { get; private set; }
 
@@ -160,7 +163,7 @@ public sealed class GoatifyEngineService : IDisposable
                 {
                     try
                     {
-                        accessToken = await _auth.GetAccessTokenAsync(false, ct).ConfigureAwait(false);
+                        accessToken = await _auth.GetPlaybackAccessTokenAsync(false, ct).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -337,6 +340,7 @@ public sealed class GoatifyEngineService : IDisposable
         {
             if (_disposed || !IsRunning) return null;
             if (DeviceId != null) return DeviceId;
+            DeviceLookupFailed = false;
 
             var wantedName = _runningDeviceName ?? DeviceName;
             var deadline = Environment.TickCount64 + (long)Math.Max(1000, timeout.TotalMilliseconds);
@@ -371,6 +375,18 @@ public sealed class GoatifyEngineService : IDisposable
                 {
                     LastError = string.IsNullOrWhiteSpace(ex.FriendlyMessage) ? ex.Message : ex.FriendlyMessage;
                     SetStatus("Sign in to play", LastError);
+                    return null;
+                }
+                catch (SpotifyApiException ex)
+                {
+                    // Rate limit, quota or network trouble: stop waiting and let the caller back off.
+                    // The engine stays running; it is not restarted for an API outage.
+                    DeviceLookupFailed = true;
+                    if (!loggedWait)
+                    {
+                        loggedWait = true;
+                        Log.Warn($"Spotify device list is not available right now ({ex.Message}).");
+                    }
                     return null;
                 }
                 catch (Exception ex)

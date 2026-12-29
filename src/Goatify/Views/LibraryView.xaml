@@ -48,14 +48,14 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Grid Margin="28,4,24,0">
+    <Grid Margin="28,4,28,0">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Margin="0,0,0,14">
+        <Grid Margin="0,0,0,18">
             <StackPanel>
                 <TextBlock Text="Your library" Style="{StaticResource H1TextStyle}"/>
                 <TextBlock Text="Playlists, liked songs, and recent listening." Style="{StaticResource BodySecondaryTextStyle}" Margin="1,2,0,0"/>
@@ -149,7 +149,7 @@
                                         </LinearGradientBrush>
                                     </Border.Background>
                                 </Border>
-                                <Grid Margin="24,20,26,20">
+                                <Grid Margin="24,20,24,20">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>

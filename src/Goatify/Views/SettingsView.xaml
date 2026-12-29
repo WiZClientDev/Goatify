@@ -170,16 +170,16 @@
                         </Border>
                         <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="SPOTIFY ACCOUNT" Style="{StaticResource OverlineTextStyle}"/>
-                            <TextBlock Text="Log in once, play inside Goatify" Style="{StaticResource H2TextStyle}" FontSize="18" Margin="0,1,0,0"/>
+                            <TextBlock Text="Two quick logins, then play inside Goatify" Style="{StaticResource H2TextStyle}" FontSize="18" Margin="0,1,0,0"/>
                         </StackPanel>
                     </Grid>
 
                     <Border Style="{StaticResource CardBorderStyle}" Padding="22">
                         <StackPanel>
 
-                            <!-- Not connected -->
+                            <!-- Setup until the library login and the player link are both ready -->
                             <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource InvBoolToVis}}">
-                                <Grid Visibility="{Binding ShowConnectIntro, Converter={StaticResource BoolToVis}}">
+                                <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
@@ -189,9 +189,9 @@
                                                    Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <StackPanel Grid.Column="1" Margin="14,0,0,0">
-                                        <TextBlock Text="Goatify has its own music engine." Style="{StaticResource H2TextStyle}" FontSize="19"/>
+                                        <TextBlock Text="Connect Spotify in two steps." Style="{StaticResource H2TextStyle}" FontSize="19"/>
                                         <TextBlock Style="{StaticResource BodySecondaryTextStyle}" Margin="0,5,0,0" TextWrapping="Wrap" LineHeight="20"
-                                                   Text="Connect your Spotify account once and play inside Goatify. No developer app and no Spotify desktop app are needed. You only need Spotify Premium."/>
+                                                   Text="Goatify plays with its own engine and reads your library through your own free Spotify app. After setup the Spotify desktop app is not needed."/>
                                         <WrapPanel Margin="0,10,0,0">
                                             <Border Style="{StaticResource PillBadgeStyle}" Background="{DynamicResource SuccessSoftBrush}" Margin="0,0,6,6">
                                                 <TextBlock Text="Own audio engine" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
@@ -206,43 +206,157 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <!-- Pairing in progress -->
-                                <Border Style="{StaticResource SoftCardStyle}" Padding="20" Margin="0,16,0,0"
-                                        Visibility="{Binding IsPairing, Converter={StaticResource BoolToVis}}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel>
-                                            <TextBlock Text="Step 1 · Enter this code on spotify.com/pair" Style="{StaticResource BodyTextStyle}"/>
-                                            <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                                    BorderThickness="1" CornerRadius="12" Padding="18,10" Margin="0,10,0,0" HorizontalAlignment="Left">
-                                                <TextBlock Text="{Binding PairingCodeDisplay}" FontFamily="Cascadia Mono, Consolas, Segoe UI"
-                                                           FontSize="32" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <!-- Step 1: library login through the user's own free Spotify app -->
+                                <Border Style="{StaticResource SoftCardStyle}" Padding="18" Margin="0,16,0,0">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="28" Height="28" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
+                                                <TextBlock Text="1" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
-                                            <TextBlock Text="Step 2 · Approve Goatify on Spotify. This page updates on its own."
-                                                       Style="{StaticResource CaptionTextStyle}" Margin="0,10,0,0" TextWrapping="Wrap"/>
-                                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                                <Button Content="Open spotify.com/pair" Style="{StaticResource PrimaryButtonStyle}" MinWidth="180"
-                                                        Command="{Binding OpenPairingCommand}"/>
-                                                <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" MinWidth="90" Margin="10,0,0,0"
-                                                        Command="{Binding CancelPairingCommand}"/>
+                                            <StackPanel Grid.Column="1" Margin="10,0,10,0" VerticalAlignment="Center">
+                                                <TextBlock Text="YOUR LIBRARY · BROWSER LOGIN" Style="{StaticResource OverlineTextStyle}"/>
+                                                <TextBlock Text="Use your own free Spotify app" Style="{StaticResource H3TextStyle}" FontSize="14" Margin="0,1,0,0"/>
                                             </StackPanel>
+                                            <Border Grid.Column="2" Style="{StaticResource PillBadgeStyle}" Background="{DynamicResource SuccessSoftBrush}" VerticalAlignment="Center"
+                                                    Visibility="{Binding HasLibraryAccess, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="Done" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                                            </Border>
+                                        </Grid>
+
+                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding NeedsLibraryLogin, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap" LineHeight="19"
+                                                       Text="Spotify only lets an app read your playlists and liked songs with its own Client ID. Create a free app once — it takes about a minute:"/>
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SurfaceSunkenBrush}" VerticalAlignment="Top" Margin="0,1,0,0">
+                                                    <TextBlock Text="1" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                                    <TextBlock Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap" LineHeight="19"
+                                                               Text="Open the Spotify developer dashboard and create an app. Any name works."/>
+                                                    <Button Content="Open developer dashboard" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                            Command="{Binding OpenDeveloperDashboardCommand}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SurfaceSunkenBrush}" VerticalAlignment="Top" Margin="0,1,0,0">
+                                                    <TextBlock Text="2" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                                    <TextBlock Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap" LineHeight="19"
+                                                               Text="In the app, open Edit settings and add this Redirect URI:"/>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                        <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="9" Padding="12,8" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding RedirectUriText}" FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </Border>
+                                                        <Button Content="Copy" Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" MinWidth="72"
+                                                                Command="{Binding CopyRedirectUriCommand}"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Grid>
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SurfaceSunkenBrush}" VerticalAlignment="Top" Margin="0,1,0,0">
+                                                    <TextBlock Text="3" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                                    <TextBlock Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap" LineHeight="19"
+                                                               Text="Paste the app's Client ID here, then log in with your browser:"/>
+                                                    <Grid Margin="0,8,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBox Style="{StaticResource InputTextBoxStyle}" Text="{Binding SpotifyClientId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 MaxLength="40" MinHeight="38" VerticalAlignment="Center" ToolTip="Client ID from your Spotify app"/>
+                                                        <Button Grid.Column="1" Content="{Binding LibraryButtonText}" Style="{StaticResource PrimaryButtonStyle}" Margin="8,0,0,0" MinWidth="170"
+                                                                Command="{Binding ConnectLibraryCommand}" IsEnabled="{Binding CanConnectLibrary}"/>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Grid>
                                         </StackPanel>
-                                        <TextBlock Grid.Column="1" Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="22"
-                                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="18,2,0,0"/>
-                                    </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Margin="38,10,0,0" Visibility="{Binding HasLibraryAccess, Converter={StaticResource InvBoolToVis}}">
+                                            <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Library login is ready. Your playlists and liked songs load automatically." Style="{StaticResource BodySecondaryTextStyle}" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </StackPanel>
                                 </Border>
 
-                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0"
-                                            Visibility="{Binding ShowConnectIntro, Converter={StaticResource BoolToVis}}">
-                                    <Button Content="{Binding ConnectButtonText}" Style="{StaticResource PrimaryButtonStyle}"
-                                            MinWidth="190" Command="{Binding ConnectCommand}" IsEnabled="{Binding CanConnect}"/>
-                                    <TextBlock Text="Goatify shows a short code. Enter it on spotify.com/pair and you are done. Goatify never asks for your Spotify password."
-                                               Style="{StaticResource CaptionTextStyle}" Margin="14,0,0,0" VerticalAlignment="Center"
-                                               MaxWidth="480" TextWrapping="Wrap" LineHeight="16"/>
-                                </StackPanel>
+                                <!-- Step 2: link the built-in player with a pairing code -->
+                                <Border Style="{StaticResource SoftCardStyle}" Padding="18" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="28" Height="28" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
+                                                <TextBlock Text="2" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="10,0,10,0" VerticalAlignment="Center">
+                                                <TextBlock Text="IN-APP PLAYER · PAIRING CODE" Style="{StaticResource OverlineTextStyle}"/>
+                                                <TextBlock Text="Link Goatify's built-in player" Style="{StaticResource H3TextStyle}" FontSize="14" Margin="0,1,0,0"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="2" Style="{StaticResource PillBadgeStyle}" Background="{DynamicResource SuccessSoftBrush}" VerticalAlignment="Center"
+                                                    Visibility="{Binding HasPlaybackLink, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="Done" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                                            </Border>
+                                        </Grid>
+
+                                        <StackPanel Margin="38,10,0,0" Visibility="{Binding NeedsPlaybackLink, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Style="{StaticResource BodySecondaryTextStyle}" TextWrapping="Wrap" LineHeight="19"
+                                                       Text="Goatify shows a short code and opens spotify.com/pair. Approve it once and the built-in engine plays your music — no Spotify desktop app needed."/>
+                                            <Button Content="{Binding ConnectButtonText}" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Left"
+                                                    MinWidth="170" Margin="0,10,0,0" Command="{Binding ConnectCommand}" IsEnabled="{Binding CanConnect}"
+                                                    Visibility="{Binding IsPairing, Converter={StaticResource InvBoolToVis}}"/>
+                                        </StackPanel>
+
+                                        <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                                CornerRadius="12" Padding="16,12" Margin="38,12,0,0"
+                                                Visibility="{Binding IsPairing, Converter={StaticResource BoolToVis}}">
+                                            <StackPanel>
+                                                <TextBlock Text="Enter this code on spotify.com/pair" Style="{StaticResource BodyTextStyle}"/>
+                                                <Border Background="{DynamicResource SurfaceElevatedBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                                        BorderThickness="1" CornerRadius="12" Padding="18,8" Margin="0,8,0,0" HorizontalAlignment="Left">
+                                                    <TextBlock Text="{Binding PairingCodeDisplay}" FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                                                               FontSize="30" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                </Border>
+                                                <TextBlock Text="Approve Goatify on Spotify. This page updates on its own."
+                                                           Style="{StaticResource CaptionTextStyle}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                                    <Button Content="Open spotify.com/pair" Style="{StaticResource PrimaryButtonStyle}" MinWidth="170"
+                                                            Command="{Binding OpenPairingCommand}"/>
+                                                    <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" MinWidth="84" Margin="8,0,0,0"
+                                                            Command="{Binding CancelPairingCommand}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <StackPanel Orientation="Horizontal" Margin="38,10,0,0" Visibility="{Binding HasPlaybackLink, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Player linked. Goatify streams with its own engine." Style="{StaticResource BodySecondaryTextStyle}" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- Connected -->

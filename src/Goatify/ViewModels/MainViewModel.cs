@@ -563,16 +563,20 @@ public sealed class MainViewModel : ObservableObject
             }
 
             // First page appears at once; the rest loads in the background so long playlists open fast.
-            var first = await _services.Spotify.GetPlaylistTracksPageAsync(playlist.Id, 0, 100);
+            var first = await _services.Spotify.GetPlaylistTracksPageAsync(playlist.Id, 0, 50);
             if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
             PlaylistTracks = new ObservableCollection<Track>(first.Items);
             IsPlaylistLoading = false;
 
+            // Page through the whole playlist. A small pause between pages keeps personal
+            // Spotify apps inside their request budget.
             var next = first.HasMore ? first.NextOffset : -1;
-            for (var guard = 0; guard < 60 && next > 0; guard++)
+            for (var guard = 0; guard < 2000 && next > 0; guard++)
             {
                 if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
-                var page = await _services.Spotify.GetPlaylistTracksPageAsync(playlist.Id, next, 100);
+                await Task.Delay(300);
+                if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
+                var page = await _services.Spotify.GetPlaylistTracksPageAsync(playlist.Id, next, 50);
                 if (version != _playlistLoadVersion || _selectedPlaylist?.Id != playlist.Id) return;
                 if (page.Items.Count == 0) break;
                 // Append in place so the list keeps its scroll position while more songs arrive.
@@ -800,7 +804,7 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        var connected = _services.Auth.IsAuthenticated;
+        var connected = _services.Auth.IsFullyConnected;
         SetConnected(connected);
         if (connected)
         {
@@ -887,8 +891,10 @@ public sealed class MainViewModel : ObservableObject
             foreach (var track in _savedTracks) seen.Add(track.Uri.Length > 0 ? track.Uri : track.Id);
 
             var next = first.NextOffset;
-            for (var guard = 0; guard < 200 && next > 0 && version == _loadVersion; guard++)
+            for (var guard = 0; guard < 2000 && next > 0 && version == _loadVersion; guard++)
             {
+                await Task.Delay(350);
+                if (version != _loadVersion) return;
                 var page = await _services.Spotify.GetSavedTracksPageAsync(next, 50);
                 if (version != _loadVersion) return;
                 var totalBefore = _savedTracksTotal;
@@ -932,8 +938,10 @@ public sealed class MainViewModel : ObservableObject
             var all = new List<PlaylistSummary>(_playlists);
             var seenIds = new HashSet<string>(all.Select(p => p.Id), StringComparer.Ordinal);
             var next = first.NextOffset;
-            for (var guard = 0; guard < 40 && next > 0 && version == _loadVersion; guard++)
+            for (var guard = 0; guard < 1000 && next > 0 && version == _loadVersion; guard++)
             {
+                await Task.Delay(300);
+                if (version != _loadVersion) return;
                 var page = await _services.Spotify.GetPlaylistsPageAsync(next, 50);
                 if (version != _loadVersion) return;
                 var added = 0;
@@ -982,7 +990,7 @@ public sealed class MainViewModel : ObservableObject
             if (IsDemoMode || !_initialized) return;
             try
             {
-                var connected = _services.Auth.IsAuthenticated;
+                var connected = _services.Auth.IsFullyConnected;
                 if (connected)
                 {
                     SetConnected(true);

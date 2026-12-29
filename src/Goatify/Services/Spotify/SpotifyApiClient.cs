@@ -23,6 +23,8 @@ public sealed class SpotifyApiException : Exception
     public bool IsNoActiveDevice { get; init; }
     public bool IsPremiumRequired { get; init; }
     public bool IsRateLimited { get; init; }
+    public bool IsQuotaExceeded { get; init; }
+    public int RetryAfterSeconds { get; set; }
     public string FriendlyMessage { get; init; } = "";
 }
 
@@ -236,41 +238,26 @@ public sealed class SpotifyApiClient
         return result;
     }
 
-    /// <summary>One page of a playlist's tracks (100 per page).</summary>
-    public async Task<PagedResult<Track>> GetPlaylistTracksPageAsync(string playlistId, int offset = 0, int limit = 100, CancellationToken ct = default)
+    /// <summary>One page of a playlist's items (50 per page, Spotify's current maximum).</summary>
+    public async Task<PagedResult<Track>> GetPlaylistTracksPageAsync(string playlistId, int offset = 0, int limit = 50, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(playlistId)) return new PagedResult<Track>();
         offset = Math.Max(0, offset);
-        limit = Math.Clamp(limit, 1, 100);
+        limit = Math.Clamp(limit, 1, 50);
         var id = Uri.EscapeDataString(playlistId.Trim());
-
-        JsonDocument? document;
-        try
-        {
-            document = await SendAsync(
-                HttpMethod.Get, $"playlists/{id}/items?limit={limit}&offset={offset}", null, ct).ConfigureAwait(false);
-        }
-        catch (SpotifyApiException ex) when (ex.StatusCode == 404)
-        {
-            // Older apps and cached docs still use /tracks.
-            document = await SendAsync(
-                HttpMethod.Get, $"playlists/{id}/tracks?limit={limit}&offset={offset}", null, ct).ConfigureAwait(false);
-        }
-
-        using (document)
-        {
-            return ParseTrackPage(document, offset);
-        }
+        using var document = await SendAsync(
+            HttpMethod.Get, $"playlists/{id}/items?limit={limit}&offset={offset}", null, ct).ConfigureAwait(false);
+        return ParseTrackPage(document, offset);
     }
 
-    /// <summary>Loads every page of a playlist's tracks.</summary>
+    /// <summary>Loads every page of a playlist's items.</summary>
     public async Task<List<Track>> GetPlaylistTracksAsync(string playlistId, CancellationToken ct = default)
     {
         var all = new List<Track>();
         var offset = 0;
-        for (var guard = 0; guard < 60; guard++)
+        for (var guard = 0; guard < 2000; guard++)
         {
-            var page = await GetPlaylistTracksPageAsync(playlistId, offset, 100, ct).ConfigureAwait(false);
+            var page = await GetPlaylistTracksPageAsync(playlistId, offset, 50, ct).ConfigureAwait(false);
             all.AddRange(page.Items);
             if (!page.HasMore || page.NextOffset <= offset || page.Items.Count == 0) break;
             offset = page.NextOffset;
@@ -369,8 +356,10 @@ public sealed class SpotifyApiClient
     public async Task<bool> IsTrackSavedAsync(string trackId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(trackId)) return false;
+        // Spotify's February 2026 API uses one library endpoint with Spotify URIs.
+        var uri = Uri.EscapeDataString($"spotify:track:{trackId.Trim()}");
         using var document = await SendAsync(
-            HttpMethod.Get, $"me/tracks/contains?ids={Uri.EscapeDataString(trackId.Trim())}", null, ct).ConfigureAwait(false);
+            HttpMethod.Get, $"me/library/contains?uris={uri}", null, ct).ConfigureAwait(false);
         if (document == null) return false;
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Array) return false;
@@ -384,7 +373,8 @@ public sealed class SpotifyApiClient
     public async Task<bool> SetTrackSavedAsync(string trackId, bool saved, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(trackId)) return false;
-        var url = $"me/tracks?ids={Uri.EscapeDataString(trackId.Trim())}";
+        var uri = Uri.EscapeDataString($"spotify:track:{trackId.Trim()}");
+        var url = $"me/library?uris={uri}";
         using var document = await SendAsync(saved ? HttpMethod.Put : HttpMethod.Delete, url, null, ct).ConfigureAwait(false);
         return true;
     }
@@ -554,7 +544,7 @@ public sealed class SpotifyApiClient
             string? token;
             try
             {
-                token = await _auth.GetAccessTokenAsync(forceRefresh, ct).ConfigureAwait(false);
+                token = await _auth.GetApiAccessTokenAsync(forceRefresh, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -569,6 +559,7 @@ public sealed class SpotifyApiClient
             if (string.IsNullOrWhiteSpace(token))
             {
                 if (authRetried) throw SessionExpired();
+                if (_auth.IsAuthenticated && !_auth.HasApiAccess) throw LibraryLoginNeeded();
                 throw NotSignedIn();
             }
 
@@ -611,12 +602,20 @@ public sealed class SpotifyApiClient
                     continue;
                 }
 
-                if (statusCode == 429 && !rateRetried)
+                if (statusCode == 429)
                 {
-                    rateRetried = true;
+                    var body429 = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                    var limited = CreateApiException(response.StatusCode, body429);
                     var delay = GetRetryDelay(response);
-                    await Task.Delay(delay, ct).ConfigureAwait(false);
-                    continue;
+                    limited.RetryAfterSeconds = (int)Math.Ceiling(delay.TotalSeconds);
+                    // A quota error is not a short rate limit: do not retry automatically.
+                    if (!limited.IsQuotaExceeded && !rateRetried)
+                    {
+                        rateRetried = true;
+                        await Task.Delay(delay, ct).ConfigureAwait(false);
+                        continue;
+                    }
+                    throw limited;
                 }
 
                 var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -677,7 +676,7 @@ public sealed class SpotifyApiClient
         }
 
         if (delay < TimeSpan.FromMilliseconds(500)) delay = TimeSpan.FromMilliseconds(500);
-        if (delay > TimeSpan.FromSeconds(10)) delay = TimeSpan.FromSeconds(10);
+        if (delay > TimeSpan.FromSeconds(30)) delay = TimeSpan.FromSeconds(30);
         return delay;
     }
 
@@ -691,6 +690,12 @@ public sealed class SpotifyApiClient
         => new("The Spotify session expired.", 401)
         {
             FriendlyMessage = "Your Spotify session expired. Reconnect your account in Settings."
+        };
+
+    private static SpotifyApiException LibraryLoginNeeded()
+        => new("No Spotify library token is available.", 401)
+        {
+            FriendlyMessage = "Finish the Spotify library login in Settings: paste your Spotify app Client ID and log in with the browser."
         };
 
     private static SpotifyApiException MakeNetworkException(Exception inner)
@@ -754,7 +759,9 @@ public sealed class SpotifyApiClient
         }
         else if (numericStatus == 429)
         {
-            friendly = "Spotify is rate-limiting requests. Try again in a moment.";
+            friendly = upperReason == "QUOTA_EXCEEDED"
+                ? "Spotify's request limit for your Spotify app is reached for now. Wait a bit, then try again."
+                : "Spotify is rate-limiting requests. Try again in a moment.";
         }
         else if (numericStatus == 403)
         {
@@ -786,6 +793,7 @@ public sealed class SpotifyApiClient
             IsNoActiveDevice = noActiveDevice,
             IsPremiumRequired = premiumRequired,
             IsRateLimited = numericStatus == 429,
+            IsQuotaExceeded = upperReason == "QUOTA_EXCEEDED",
             FriendlyMessage = friendly
         };
     }

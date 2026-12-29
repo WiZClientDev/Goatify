@@ -44,6 +44,9 @@ public sealed class AppSettings
     public bool ShowWidgetProgress { get; set; } = true;
     public Dictionary<string, WidgetPosition> WidgetPositions { get; set; } = new();
 
+    // Spotify library login: Client ID of the user's own free Spotify app (not a secret).
+    public string SpotifyClientId { get; set; } = "";
+
     // Embedded playback engine
     public int AudioQualityKbps { get; set; } = 160;             // 96 | 160 | 320
     public bool AudioNormalization { get; set; } = true;

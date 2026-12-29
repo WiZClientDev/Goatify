@@ -68,7 +68,7 @@
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-        <StackPanel Margin="28,4,24,36">
+        <StackPanel Margin="28,4,28,36">
 
             <!-- ========================================================= -->
             <!-- Connected: greeting, hero, sections                        -->
@@ -78,7 +78,7 @@
                 <Grid Margin="0,0,0,18">
                     <StackPanel>
                         <TextBlock Text="{Binding GreetingLine}" Style="{StaticResource DisplayTextStyle}" FontSize="32" LineHeight="38"/>
-                        <TextBlock Text="{Binding GreetingSubtitle}" Style="{StaticResource BodySecondaryTextStyle}" Margin="1,3,0,0"/>
+                        <TextBlock Text="{Binding GreetingSubtitle}" Style="{StaticResource BodySecondaryTextStyle}" Margin="1,2,0,0"/>
                     </StackPanel>
                     <Button HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding RefreshCommand}" Height="36" Padding="14,0" ToolTip="Refresh your music">
@@ -144,7 +144,7 @@
                                          Canvas.Right="-140" Canvas.Top="-120" Opacity="0.6"/>
                             </Canvas>
 
-                            <Grid Margin="28,26,30,26">
+                            <Grid Margin="28,26,28,26">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
@@ -224,7 +224,7 @@
                     </Border>
 
                     <!-- Recently played -->
-                    <Grid Margin="0,28,0,14" Visibility="{Binding RecentlyPlayed, Converter={StaticResource CountToVis}}">
+                    <Grid Margin="0,24,0,12" Visibility="{Binding RecentlyPlayed, Converter={StaticResource CountToVis}}">
                         <TextBlock Text="Recently played" Style="{StaticResource H2TextStyle}" FontSize="21"/>
                         <TextBlock Text="Jump back in" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
@@ -268,7 +268,7 @@
                     </ScrollViewer>
 
                     <!-- Top picks -->
-                    <Grid Margin="0,16,0,10" Visibility="{Binding TopTracks, Converter={StaticResource CountToVis}}">
+                    <Grid Margin="0,24,0,12" Visibility="{Binding TopTracks, Converter={StaticResource CountToVis}}">
                         <TextBlock Text="Top picks this month" Style="{StaticResource H2TextStyle}" FontSize="21"/>
                         <TextBlock Text="What you keep coming back to" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
